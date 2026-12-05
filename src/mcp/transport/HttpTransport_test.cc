@@ -125,6 +125,41 @@ TEST_CASE("HTTP transport serves requests on a loopback socket", "[mcp][http]")
   REQUIRE_FALSE(transport.running());
 }
 
+TEST_CASE("HTTP transport closes each connection after one response", "[mcp][http]")
+{
+  Fixture f;
+  mcp::HttpTransport transport(f.server, f.options);
+  transport.start();
+
+  // An HTTP/1.1 client asks for keep-alive by default.
+  net::io_context ioc;
+  tcp::socket idle(ioc);
+  idle.connect(tcp::endpoint(net::ip::make_address("127.0.0.1"), transport.port()));
+  http::request<http::string_body> req{http::verb::post, "/mcp", 11};
+  req.set(http::field::host, "127.0.0.1");
+  req.set(http::field::content_type, "application/json");
+  req.set(http::field::authorization, "Bearer secret");
+  req.keep_alive(true);
+  req.body() = kInitialize;
+  req.prepare_payload();
+  http::write(idle, req);
+  beast::flat_buffer buffer;
+  http::response<http::string_body> res;
+  http::read(idle, buffer, res);
+  REQUIRE(res.result_int() == 200);
+  REQUIRE_FALSE(res.keep_alive());
+
+  // The server has closed its end, so the client's connection sees EOF...
+  beast::error_code ec;
+  http::response<http::string_body> none;
+  http::read(idle, buffer, none, ec);
+  REQUIRE(ec == http::error::end_of_stream);
+
+  // ...and a request on a new connection is served while the old socket stays open.
+  REQUIRE(post(transport.port(), kInitialize, "secret").result_int() == 200);
+  transport.stop();
+}
+
 TEST_CASE("HTTP transport authenticates against a token store", "[mcp][http][tokens]")
 {
   Fixture f;

@@ -123,7 +123,7 @@ public:
     setsockopt(socket.native_handle(), SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
 #endif
     try {
-      serveRequests(owner, socket);
+      serveRequest(owner, socket);
     } catch (const std::exception&) {
       // Malformed request or broken connection: drop it, keep accepting.
     }
@@ -131,34 +131,34 @@ public:
     socket.shutdown(tcp::socket::shutdown_both, ec);
   }
 
-  void serveRequests(HttpTransport *owner, tcp::socket& socket)
+  // Serves one request, then the connection is closed (Connection: close):
+  // this single thread serves connections in turn, so an idle keep-alive
+  // connection would hold up every other client until it timed out.
+  void serveRequest(HttpTransport *owner, tcp::socket& socket)
   {
     beast::error_code ec;
-    for (;;) {
-      beast::flat_buffer buffer;
-      http::request_parser<http::string_body> parser;
-      parser.body_limit(64U * 1024U * 1024U);
-      http::read(socket, buffer, parser, ec);
-      if (ec) break;
-      const auto req = parser.release();
+    beast::flat_buffer buffer;
+    http::request_parser<http::string_body> parser;
+    parser.body_limit(64U * 1024U * 1024U);
+    http::read(socket, buffer, parser, ec);
+    if (ec) return;
+    const auto req = parser.release();
 
-      std::map<std::string, std::string> headers;
-      for (const auto& field : req) {
-        headers[toLower(std::string(field.name_string()))] = std::string(field.value());
-      }
-      const Response result =
-        owner->handle(std::string(req.method_string()), std::string(req.target()), headers, req.body());
-
-      http::response<http::string_body> res{static_cast<http::status>(result.status), req.version()};
-      res.set(http::field::server, "agentic-openscad");
-      res.set(http::field::content_type, result.contentType);
-      for (const auto& [name, value] : result.headers) res.set(name, value);
-      res.keep_alive(req.keep_alive());
-      res.body() = result.body;
-      res.prepare_payload();
-      http::write(socket, res, ec);
-      if (ec || !req.keep_alive()) break;
+    std::map<std::string, std::string> headers;
+    for (const auto& field : req) {
+      headers[toLower(std::string(field.name_string()))] = std::string(field.value());
     }
+    const Response result =
+      owner->handle(std::string(req.method_string()), std::string(req.target()), headers, req.body());
+
+    http::response<http::string_body> res{static_cast<http::status>(result.status), req.version()};
+    res.set(http::field::server, "agentic-openscad");
+    res.set(http::field::content_type, result.contentType);
+    for (const auto& [name, value] : result.headers) res.set(name, value);
+    res.keep_alive(false);
+    res.body() = result.body;
+    res.prepare_payload();
+    http::write(socket, res, ec);
   }
 };
 
