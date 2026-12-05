@@ -5,6 +5,21 @@ upstream `master` periodically. To keep merges cheap, fork code lives in its own
 directories and touches upstream files only at a small, documented set of hook
 points. Keep this list current whenever a hook is added or removed.
 
+## Branches
+
+- `master` mirrors upstream OpenSCAD exactly and never holds fork commits.
+  It is only ever fast-forwarded to `upstream/master`, so it is always the
+  merge base of the fork.
+- `agentic` holds all fork work and is the default branch of the fork on
+  GitHub. It was created from upstream `a81e86305` (2026-11-05).
+- Both branches are pushed to both remotes (`github`, `hoder`). The
+  `upstream` remote points at https://github.com/openscad/openscad.git.
+- What the fork changes: `git diff master...agentic` (add `--stat` or
+  `-- <path>`); the fork's commits: `git log master..agentic`.
+- Fork CI (`agentic-ci.yml`) runs on pushes and pull requests to `agentic`.
+  Upstream workflows trigger on `master`; pushing the mirror can run them,
+  unless they are disabled in the fork's GitHub Actions settings.
+
 ## Fork-only locations (no upstream conflicts expected)
 
 | Path | Purpose |
@@ -40,18 +55,24 @@ reachable with `--classic`; agent mode has its own window in
 
 ## Merge procedure
 
+Merge at the end of a stage, never in the middle of one. Merge, do not
+rebase: published history is never rewritten.
+
 ```bash
 git remote add upstream https://github.com/openscad/openscad.git   # once
 git fetch upstream
+git switch agentic
 git merge upstream/master
 # resolve conflicts; the table above tells you which hunks are ours
+git fetch . upstream/master:master       # fast-forward the mirror (refuses anything else)
 git submodule update --init --recursive
 cmake --build build && ./build/OpenSCADUnitTests
 cmake --build build-headless && ./build-headless/OpenSCADUnitTests
-./scripts/beautify.sh --check
+./scripts/beautify.sh --check                     # checks every file in the tree
 ```
 
-Then run the end-to-end agent test (Stage 8) before pushing.
+Then run the end-to-end agent test (Stage 8) before pushing both branches
+(`git push github agentic master`, likewise for `hoder`).
 
 ## Rules
 

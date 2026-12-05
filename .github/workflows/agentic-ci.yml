@@ -3,8 +3,10 @@ name: Agentic CI
 on:
   push:
     branches:
-      - master
+      - agentic
   pull_request:
+    branches:
+      - agentic
   workflow_dispatch:
 
 jobs:
