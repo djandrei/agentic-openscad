@@ -6,8 +6,6 @@
 
 #include <chrono>
 #include <exception>
-#include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -27,11 +25,10 @@
 #include "mcp/tools/LibraryTools.h"
 #include "mcp/tools/ParamTools.h"
 #include "mcp/tools/ViewTools.h"
+#include "mcp/transport/TokenFile.h"
 #include "mcp/viewer/TokenDialog.h"
 #include "mcp/viewer/ViewerWindow.h"
 #include "version.h"
-
-namespace fs = std::filesystem;
 
 namespace mcp {
 
@@ -137,17 +134,24 @@ bool ViewerBridge::start(std::string *error)
     return false;
   }
   if (!options_.tokenFile.empty()) {
-    std::ofstream out(options_.tokenFile, std::ios::trunc);
-    out << startupToken_ << '\n';
-    out.close();
-    std::error_code ec;
-    fs::permissions(options_.tokenFile, fs::perms::owner_read | fs::perms::owner_write,
-                    fs::perm_options::replace, ec);
+    std::string tokenFileError;
+    if (!writeTokenFile(options_.tokenFile, startupToken_, &tokenFileError)) {
+      if (error) *error = "cannot write token file: " + tokenFileError;
+      transport_->stop();
+      transport_.reset();
+      return false;
+    }
   }
   std::cerr << "agentic-openscad: MCP server listening on " << transport_->url() << "\n";
-  if (options_.tokenFile.empty())
+  if (options_.tokenFile.empty()) {
     std::cerr << "agentic-openscad: bearer token " << startupToken_ << "\n";
-  std::cerr << "agentic-openscad: " << claudeCodeCommand().toStdString() << "\n";
+    std::cerr << "agentic-openscad: " << claudeCodeCommand().toStdString() << "\n";
+  } else {
+    // The token stays out of stderr, which often ends up in shared logs.
+    std::cerr << "agentic-openscad: bearer token written to " << options_.tokenFile << "\n";
+    std::cerr << "agentic-openscad: "
+              << claudeCommandWithTokenFile(transport_->url(), options_.tokenFile) << "\n";
+  }
   emit stateChanged();
   return true;
 }
@@ -158,6 +162,7 @@ void ViewerBridge::stop()
   stopping_ = true;
   transport_->stop();
   transport_.reset();
+  if (!options_.tokenFile.empty()) removeTokenFile(options_.tokenFile);
   emit stateChanged();
 }
 

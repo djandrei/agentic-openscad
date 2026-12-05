@@ -1174,6 +1174,14 @@ int openscad_main(int argc, char **argv)
   mcpOptions.headless = vm.count("mcp-headless") > 0;
   if (vm.count("mcp-token")) mcpOptions.token = vm["mcp-token"].as<std::string>();
   if (vm.count("mcp-token-file")) mcpOptions.tokenFile = vm["mcp-token-file"].as<std::string>();
+  if (vm.count("mcp-port") && (mcpOptions.port < 1 || mcpOptions.port > 65535)) {
+    LOG("Option --mcp-port must be between 1 and 65535.");
+    return 1;
+  }
+  if (mcpOptions.stdio && (vm.count("mcp-token") || vm.count("mcp-token-file"))) {
+    LOG("Options --mcp-token and --mcp-token-file apply to the HTTP server, not to --mcp-stdio.");
+    return 1;
+  }
   if (vm.count("project")) {
     const fs::path project(vm["project"].as<std::string>());
     mcpOptions.project =

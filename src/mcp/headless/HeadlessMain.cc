@@ -10,8 +10,6 @@
 #include <utility>
 #include <csignal>
 #include <exception>
-#include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <memory>
 #include <thread>
@@ -31,6 +29,7 @@
 #include "mcp/tools/ViewTools.h"
 #include "mcp/transport/HttpTransport.h"
 #include "mcp/transport/StdioTransport.h"
+#include "mcp/transport/TokenFile.h"
 #include "version.h"
 
 namespace mcp {
@@ -91,19 +90,6 @@ private:
   bool stopped_ = false;
 };
 
-bool writeTokenFile(const std::string& path, const std::string& token)
-{
-  std::ofstream out(path, std::ios::trunc);
-  if (!out) return false;
-  out << token << '\n';
-  out.close();
-  std::error_code ec;
-  std::filesystem::permissions(path,
-                               std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
-                               std::filesystem::perm_options::replace, ec);
-  return true;
-}
-
 }  // namespace
 
 int runHeadless(const Options& options)
@@ -156,23 +142,31 @@ int runHeadless(const Options& options)
     std::cerr << "agentic-openscad: " << e.what() << "\n";
     return 1;
   }
-  if (!options.tokenFile.empty() && !writeTokenFile(options.tokenFile, httpOptions.token)) {
-    std::cerr << "agentic-openscad: cannot write token file " << options.tokenFile << "\n";
+  std::string tokenFileError;
+  if (!options.tokenFile.empty() &&
+      !writeTokenFile(options.tokenFile, httpOptions.token, &tokenFileError)) {
+    std::cerr << "agentic-openscad: cannot write token file: " << tokenFileError << "\n";
     transport.stop();
     return 1;
   }
   std::cerr << "agentic-openscad: MCP server listening on " << transport.url() << "\n";
   if (options.tokenFile.empty()) {
     std::cerr << "agentic-openscad: bearer token " << httpOptions.token << "\n";
+    std::cerr << "agentic-openscad: claude mcp add --transport http openscad " << transport.url()
+              << " --header \"Authorization: Bearer " << httpOptions.token << "\"\n";
+  } else {
+    // The token stays out of stderr, which often ends up in shared logs.
+    std::cerr << "agentic-openscad: bearer token written to " << options.tokenFile << "\n";
+    std::cerr << "agentic-openscad: " << claudeCommandWithTokenFile(transport.url(), options.tokenFile)
+              << "\n";
   }
-  std::cerr << "agentic-openscad: claude mcp add --transport http openscad " << transport.url()
-            << " --header \"Authorization: Bearer " << httpOptions.token << "\"\n";
 
   std::signal(SIGINT, onSignal);
   std::signal(SIGTERM, onSignal);
   queue.run([] { return g_stopRequested.load(); });
   queue.shutdown();
   transport.stop();
+  if (!options.tokenFile.empty()) removeTokenFile(options.tokenFile);
   return 0;
 }
 
