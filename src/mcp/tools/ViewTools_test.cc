@@ -1,10 +1,13 @@
 #include "mcp/tools/ViewTools.h"
 
+#include <atomic>
 #include <catch2/catch_all.hpp>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <string>
+#include <thread>
 
 #include "core/Builtins.h"
 #include "core/parsersettings.h"
@@ -235,3 +238,88 @@ TEST_CASE("view_capture returns PNG images when offscreen GL is available", "[mc
   REQUIRE(preview["isError"] == false);
   REQUIRE(preview["structuredContent"]["views"][0]["camera"]["vpr"] == json::array({90, 0, 0}));
 }
+
+#if defined(ENABLE_GLX) && !defined(__APPLE__)
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+namespace {
+
+// Opens and closes connections to the local X server as fast as it can, as
+// another client on the same display might. Each connection sends the X
+// connection setup request and waits for the server's answer before closing.
+struct XConnectionChurn {
+  std::string socketPath;
+  std::atomic<bool> stop{false};
+  std::atomic<int> cycles{0};
+  std::thread thread;
+
+  explicit XConnectionChurn(std::string path) : socketPath(std::move(path))
+  {
+    thread = std::thread([this] {
+      // Byte order 'l', protocol 11.0, no authorization.
+      const char setup[12] = {'l', 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+      while (!stop) {
+        const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+        if (fd < 0) continue;
+        sockaddr_un addr{};
+        addr.sun_family = AF_UNIX;
+        socketPath.copy(addr.sun_path, sizeof(addr.sun_path) - 1);
+        if (connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0 &&
+            write(fd, setup, sizeof(setup)) == sizeof(setup)) {
+          char reply[8];
+          [[maybe_unused]] const auto n = read(fd, reply, sizeof(reply));
+          ++cycles;
+        }
+        close(fd);
+      }
+    });
+  }
+  ~XConnectionChurn()
+  {
+    stop = true;
+    thread.join();
+  }
+};
+
+}  // namespace
+
+TEST_CASE("view_capture keeps working while other X clients connect and disconnect", "[mcp][view][x11]")
+{
+  // Only a local display (":N" or ":N.S") has a socket the churn can reach.
+  const char *display = std::getenv("DISPLAY");
+  if (!display || display[0] != ':') SKIP("no local X display");
+  std::string number = display + 1;
+  number = number.substr(0, number.find('.'));
+  const std::string socketPath = "/tmp/.X11-unix/X" + number;
+  if (!std::filesystem::exists(socketPath)) SKIP("no X socket at " + socketPath);
+
+  Fixture f;
+  f.renderCube(10);
+  const json args =
+    json{{"views", json::array({"diagonal", "top"})}, {"width", 64}, {"height", 64}, {"mode", "render"}};
+  json first = f.call("view_capture", args);
+  if (first["isError"] == true) {
+    SKIP("view_capture unavailable here: " + first["content"][0]["text"].get<std::string>());
+  }
+
+  XConnectionChurn churn(socketPath);
+  int failures = 0;
+  std::string lastError;
+  for (int i = 0; i < 50; ++i) {
+    json result = f.call("view_capture", args);
+    if (result["isError"] == true) {
+      ++failures;
+      lastError = result["content"][0]["text"].get<std::string>();
+    } else {
+      INFO(result.dump().substr(0, 600));
+      REQUIRE(result["structuredContent"]["views"].size() == 2);
+    }
+  }
+  INFO("last error: " << lastError);
+  INFO("X connections opened and closed meanwhile: " << churn.cycles.load());
+  REQUIRE(churn.cycles > 0);
+  REQUIRE(failures == 0);
+}
+#endif

@@ -1,11 +1,13 @@
 #include "glview/OffscreenContextGLX.h"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <sstream>
 #include <string>
+#include <thread>
 
 #define GLAD_GLX_IMPLEMENTATION
 #include <glad/glx.h>
@@ -23,6 +25,21 @@ int xlibErrorHandler(Display *dpy, XErrorEvent *event)
   return 0;
 }
 
+// The X connection shared by all offscreen contexts of the process, opened on
+// first use and never closed. Opening a connection per context races the X
+// server: a connection opened right after another client closed one is
+// sometimes dropped during setup (seen with Xvfb under load), which made
+// captures fail at random. A few attempts cover a failure of the first open.
+Display *sharedDisplay()
+{
+  static Display *display = nullptr;
+  for (int attempt = 0; display == nullptr && attempt < 3; ++attempt) {
+    if (attempt > 0) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    display = XOpenDisplay(nullptr);
+  }
+  return display;
+}
+
 }  // namespace
 
 class OffscreenContextGLX : public OffscreenContext
@@ -31,13 +48,23 @@ public:
   GLXContext glxContext = nullptr;
   Display *display = nullptr;
   Window xWindow = 0;
+  Colormap colormap = 0;
   OffscreenContextGLX(int width, int height) : OffscreenContext(width, height) {}
   ~OffscreenContextGLX()
   {
+    // The display is shared and stays open, so free this context's server
+    // resources explicitly instead of relying on XCloseDisplay.
     if (this->display) {
-      if (this->glxContext) glXDestroyContext(this->display, this->glxContext);
+      if (this->glxContext) {
+        // A context that is still current is only destroyed once released.
+        if (glXGetCurrentContext() == this->glxContext) {
+          glXMakeContextCurrent(this->display, None, None, nullptr);
+        }
+        glXDestroyContext(this->display, this->glxContext);
+      }
       if (this->xWindow) XDestroyWindow(this->display, this->xWindow);
-      XCloseDisplay(this->display);
+      if (this->colormap) XFreeColormap(this->display, this->colormap);
+      XFlush(this->display);
     }
   }
 
@@ -109,9 +136,10 @@ public:
       sg::make_scope_guard([originalErrorHandler]() { XSetErrorHandler(originalErrorHandler); });
 
     const auto root = DefaultRootWindow(this->display);
+    this->colormap = XCreateColormap(this->display, root, visinfo->visual, AllocNone);
     XSetWindowAttributes windowAttributes = {
       .event_mask = StructureNotifyMask | ExposureMask | KeyPressMask,
-      .colormap = XCreateColormap(this->display, root, visinfo->visual, AllocNone),
+      .colormap = this->colormap,
     };
     unsigned long mask = CWBackPixel | CWBorderPixel | CWColormap | CWEventMask;
 
@@ -168,7 +196,7 @@ std::shared_ptr<OffscreenContext> CreateOffscreenContextGLX(size_t width, size_t
 {
   auto ctx = std::make_shared<OffscreenContextGLX>(width, height);
 
-  ctx->display = XOpenDisplay(nullptr);
+  ctx->display = sharedDisplay();
   if (ctx->display == nullptr) {
     LOG("Unable to open a connection to the X server.");
     char *dpyenv = getenv("DISPLAY");

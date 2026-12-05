@@ -45,6 +45,7 @@ points. Keep this list current whenever a hook is added or removed.
 | `src/utils/printutils.{h,cc}` | `add_output_listener` / `remove_output_listener` and one call in `PRINT_NOCACHE` (structured message capture) | 3 |
 | `src/core/parsersettings.{h,cc}` | `add_librarydir_front` / `remove_librarydir` (project library folders on the search path) | 6 |
 | `CMakeLists.txt` | `add_subdirectory(tests/agentic)` under `ENABLE_MCP` after the tests subdirectory | 8 |
+| `src/glview/OffscreenContextGLX.cc` | bug fix, not a hook: all offscreen contexts share one X connection (`sharedDisplay()`, opened on first use, never closed) and each context frees its own colormap, window and GLX context. Reconnecting per context made captures fail at random under load. A candidate for upstream; drop this row if upstream takes it | fix |
 | `README.md` | the "Agentic-OpenSCAD" section at the top | 8 |
 
 Source hooks are wrapped in `#ifdef ENABLE_MCP`; the CMake ones in
