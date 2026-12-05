@@ -95,11 +95,13 @@ public:
   static std::string versionOf(const std::string& content);
   // Applies edits; throws ToolError when an old text is missing or ambiguous.
   static std::string applyEdits(const std::string& content, const std::vector<TextEdit>& edits);
+  // Writes `content` to a hidden temporary sibling (".<name>.agentic-tmp-<hex>")
+  // and renames it over `file`, creating parent directories. Throws ToolError.
+  static void writeAtomically(const std::filesystem::path& file, const std::string& content);
 
 private:
   std::filesystem::path resolveExisting(const std::string& path) const;
   static std::string readAll(const std::filesystem::path& file);
-  static void writeAtomically(const std::filesystem::path& file, const std::string& content);
 
   const Project& project_;
 };

@@ -126,3 +126,25 @@ is a minimal standard-library client and doubles as an example.
 `main` is the file previewed, rendered and exported by default
 (`project_set` changes it); `autoPreview` previews in the viewer after each
 write to the main file; `registries` lists extra library catalogs.
+
+## Writes into the project
+
+Every write the server makes in the project folder replaces its target in
+one step, so a reader (for example a sync of the folder while the server
+runs) sees the old or the new content, never a partial file, and a failed
+or killed write leaves the old content in place:
+
+- files written by `file_write` (content or edits), `.openscad-project.json` and
+  export outputs are written to a hidden sibling
+  `.<name>.agentic-tmp-<8 hex>` and renamed over the target;
+- a library install unpacks (or `git clone`s) into a hidden sibling folder
+  `libraries/.<name>.agentic-tmp-<8 hex>`; an existing
+  `libraries/<name>` is renamed to `libraries/.<name>.agentic-old-<8 hex>`,
+  the new folder is renamed into place, and the old one is deleted. Between
+  those two renames `libraries/<name>` is briefly absent.
+
+Writes are not fsynced: they are atomic for readers and against the
+process being killed, not against a power loss. A process killed mid-write
+can leave such hidden entries behind; they are safe to delete and should
+be skipped when syncing (`.*.agentic-tmp-*`, `.*.agentic-old-*`). File
+listings already skip names starting with `.`.

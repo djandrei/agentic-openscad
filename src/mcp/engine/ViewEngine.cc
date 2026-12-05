@@ -5,6 +5,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -21,6 +22,7 @@
 #include "mcp/engine/Base64.h"
 #include "mcp/engine/CompileEngine.h"
 #include "mcp/protocol/Registry.h"
+#include "mcp/transport/HttpTransport.h"
 #ifdef ENABLE_MANIFOLD
 #include "geometry/manifold/ManifoldGeometry.h"
 #include "manifold/manifold.h"
@@ -321,6 +323,34 @@ CmdLineExportOptions toExportOptions(const json& options)
 
 }  // namespace
 
+namespace {
+
+// Lets `write` fill a temporary file next to `target` (a hidden
+// ".<name>.agentic-tmp-<hex>" sibling), then renames it over `target`, so
+// a reader sees the previous file or the complete new one, never a partial
+// write. On failure the temporary file is removed and `target` is left as
+// it was.
+void writeThenRename(const fs::path& target, const std::function<void(const fs::path&)>& write)
+{
+  const fs::path temp =
+    target.parent_path() / ("." + target.filename().string() + ".agentic-tmp-" + generateToken(4));
+  std::error_code ec;
+  try {
+    write(temp);
+  } catch (...) {
+    fs::remove(temp, ec);
+    throw;
+  }
+  fs::rename(temp, target, ec);
+  if (ec) {
+    std::error_code ignored;
+    fs::remove(temp, ignored);
+    throw ToolError("cannot replace " + target.string() + ": " + ec.message());
+  }
+}
+
+}  // namespace
+
 json exportGeometry(const std::shared_ptr<const Geometry>& geometry, const std::string& format,
                     const fs::path& target, const json& options, const std::string& sourceFile,
                     Camera camera, const ViewOptions& viewOptions, const std::string& colorScheme)
@@ -339,10 +369,13 @@ json exportGeometry(const std::shared_ptr<const Geometry>& geometry, const std::
                                        camera.pixel_height ? camera.pixel_height : 600, "export");
     // The capture is base64; re-render straight to the file instead.
     const ColorSchemeScope scope(colorScheme);
-    std::ofstream out(target, std::ios::binary | std::ios::trunc);
-    if (!out) throw ToolError("cannot write " + target.string());
-    if (!export_png(geometry, viewOptions, camera, out)) throw ToolError("PNG export failed");
-    out.close();
+    writeThenRename(target, [&](const fs::path& temp) {
+      std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+      if (!out) throw ToolError("cannot write " + target.string());
+      if (!export_png(geometry, viewOptions, camera, out)) throw ToolError("PNG export failed");
+      out.close();
+      if (!out) throw ToolError("cannot write " + target.string());
+    });
     return json{{"format", "png"},
                 {"path", target.string()},
                 {"bytes", fs::file_size(target, ec)},
@@ -360,8 +393,10 @@ json exportGeometry(const std::shared_ptr<const Geometry>& geometry, const std::
 
   const ExportInfo info = createExportInfo(fileFormat, fileformat::info(fileFormat), sourceFile, &camera,
                                            toExportOptions(options));
-  if (!exportFileByName(geometry, target.string(), info))
-    throw ToolError("export failed: " + target.string());
+  writeThenRename(target, [&](const fs::path& temp) {
+    if (!exportFileByName(geometry, temp.string(), info))
+      throw ToolError("export failed: " + target.string());
+  });
   return json{{"format", fileformat::info(fileFormat).identifier},
               {"path", target.string()},
               {"bytes", fs::file_size(target, ec)}};

@@ -96,3 +96,25 @@ TEST_CASE("Project follows symlinks when checking the sandbox", "[mcp][project]"
   fs::create_directory_symlink(project.root() / "lib", project.root() / "inside-link");
   REQUIRE(project.resolve("inside-link/x.scad") == project.root() / "lib" / "x.scad");
 }
+
+TEST_CASE("Project saves its config by replacing the file, not rewriting it", "[mcp][project]")
+{
+  mcp::testing::TempDir tmp;
+  mcp::Project project(tmp.path);
+  project.loadOrCreate();
+  // A hard link keeps the old file's content only if save() writes a new
+  // file and renames it into place; an in-place rewrite would change both.
+  const fs::path link = tmp.path / "config-before";
+  fs::create_hard_link(project.configPath(), link);
+  project.config()["main"] = "other.scad";
+  project.save();
+
+  REQUIRE(project.mainFile() == "other.scad");
+  std::ifstream saved(project.configPath());
+  REQUIRE(json::parse(saved)["main"] == "other.scad");
+  std::ifstream before(link);
+  REQUIRE(json::parse(before)["main"] == "main.scad");
+  size_t entries = 0;
+  for ([[maybe_unused]] const auto& entry : fs::directory_iterator(tmp.path)) ++entries;
+  REQUIRE(entries == 2);  // the config and the link; no temporary file left
+}

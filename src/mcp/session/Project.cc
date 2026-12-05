@@ -5,6 +5,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "mcp/session/FileStore.h"
+
 namespace fs = std::filesystem;
 
 namespace mcp {
@@ -67,9 +69,13 @@ void Project::loadOrCreate()
 
 void Project::save() const
 {
-  std::ofstream out(configPath());
-  if (!out) throw std::runtime_error("cannot write project config: " + configPath().string());
-  out << config_.dump(2) << '\n';
+  // Temporary file and rename, so a reader (or a sync of the project
+  // folder) sees either the old or the new config, never a partial one.
+  try {
+    FileStore::writeAtomically(configPath(), config_.dump(2) + "\n");
+  } catch (const std::exception&) {
+    throw std::runtime_error("cannot write project config: " + configPath().string());
+  }
 }
 
 std::string Project::mainFile() const

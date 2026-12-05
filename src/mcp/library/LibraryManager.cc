@@ -5,6 +5,7 @@
 #include <chrono>
 #include <ctime>
 #include <filesystem>
+#include <functional>
 #include <iomanip>
 #include <sstream>
 #include <string>
@@ -22,6 +23,7 @@
 #include "mcp/library/Registry.h"
 #include "mcp/protocol/Registry.h"
 #include "mcp/session/Project.h"
+#include "mcp/transport/HttpTransport.h"
 
 namespace fs = std::filesystem;
 
@@ -72,6 +74,43 @@ json parameterNames(const AssignmentList& parameters)
   json list = json::array();
   for (const auto& assignment : parameters) list.push_back(assignment->getName());
   return list;
+}
+
+// Lets `fill` create and fill a hidden sibling folder
+// ".<name>.agentic-tmp-<hex>" (it does not exist yet when `fill` runs), then
+// swaps it in for `dir`: an existing `dir` is first renamed aside to
+// ".<name>.agentic-old-<hex>" and deleted after the swap. A reader therefore
+// never sees a half-filled `dir`. If `fill` or the swap fails, the
+// temporary folder is removed and `dir` keeps its previous content.
+void replaceDirectory(const fs::path& dir, const std::function<void(const fs::path&)>& fill)
+{
+  const std::string token = generateToken(4);
+  const std::string name = dir.filename().string();
+  const fs::path temp = dir.parent_path() / ("." + name + ".agentic-tmp-" + token);
+  const fs::path old = dir.parent_path() / ("." + name + ".agentic-old-" + token);
+  std::error_code ignored;
+  try {
+    fill(temp);
+  } catch (...) {
+    fs::remove_all(temp, ignored);
+    throw;
+  }
+  std::error_code ec;
+  const bool hadOld = fs::exists(dir, ec);
+  if (hadOld) {
+    fs::rename(dir, old, ec);
+    if (ec) {
+      fs::remove_all(temp, ignored);
+      throw ToolError("cannot replace " + dir.string() + ": " + ec.message());
+    }
+  }
+  fs::rename(temp, dir, ec);
+  if (ec) {
+    if (hadOld) fs::rename(old, dir, ignored);
+    fs::remove_all(temp, ignored);
+    throw ToolError("cannot replace " + dir.string() + ": " + ec.message());
+  }
+  if (hadOld) fs::remove_all(old, ignored);
 }
 
 }  // namespace
@@ -170,10 +209,9 @@ json LibraryManager::record(const std::string& name, const json& info)
 
 json LibraryManager::installFromArchive(const std::string& bytes, const fs::path& dir)
 {
-  std::error_code ec;
-  fs::remove_all(dir, ec);
-  const auto files = extractZip(bytes, dir);
-  return json{{"files", files.size()}};
+  size_t files = 0;
+  replaceDirectory(dir, [&](const fs::path& temp) { files = extractZip(bytes, temp).size(); });
+  return json{{"files", files}};
 }
 
 json LibraryManager::installWithGit(const std::string& repository, const std::string& ref,
@@ -183,23 +221,24 @@ json LibraryManager::installWithGit(const std::string& repository, const std::st
     throw ToolError("cannot download " + repository +
                     ": no archive URL is known for this host and git is not available");
   }
-  std::error_code ec;
-  fs::remove_all(dir, ec);
-  std::vector<std::string> args{"git", "clone", "--depth", "1"};
-  if (!ref.empty()) {
-    args.push_back("--branch");
-    args.push_back(ref);
-  }
-  args.push_back(repository);
-  args.push_back(dir.string());
-  std::string output;
-  if (runProcess(args, &output) != 0) throw ToolError("git clone failed: " + output);
-  fs::remove_all(dir / ".git", ec);
   size_t count = 0;
-  for (auto it = fs::recursive_directory_iterator(dir, ec); it != fs::recursive_directory_iterator();
-       it.increment(ec)) {
-    if (it->is_regular_file(ec)) ++count;
-  }
+  replaceDirectory(dir, [&](const fs::path& temp) {
+    std::vector<std::string> args{"git", "clone", "--depth", "1"};
+    if (!ref.empty()) {
+      args.push_back("--branch");
+      args.push_back(ref);
+    }
+    args.push_back(repository);
+    args.push_back(temp.string());
+    std::string output;
+    if (runProcess(args, &output) != 0) throw ToolError("git clone failed: " + output);
+    std::error_code ec;
+    fs::remove_all(temp / ".git", ec);
+    for (auto it = fs::recursive_directory_iterator(temp, ec); it != fs::recursive_directory_iterator();
+         it.increment(ec)) {
+      if (it->is_regular_file(ec)) ++count;
+    }
+  });
   return json{{"files", count}, {"method", "git"}};
 }
 

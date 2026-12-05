@@ -2,6 +2,7 @@
 
 #include <catch2/catch_all.hpp>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 
@@ -170,6 +171,37 @@ TEST_CASE("export writes geometry files inside the project", "[mcp][view]")
   REQUIRE(wrongDim["isError"] == true);
   json badFormat = f.call("export", json{{"format", "xyz"}, {"path", "cube.xyz"}});
   REQUIRE(badFormat.contains("error"));  // schema enum
+}
+
+TEST_CASE("export replaces the target in one step and keeps it on failure", "[mcp][view]")
+{
+  namespace fs = std::filesystem;
+  Fixture f;
+  f.renderCube(10);
+  const fs::path out = f.tmp.path / "out";
+  f.ok("export", json{{"format", "binstl"}, {"path", "out/cube.stl"}});
+  // A hard link keeps the old content only if the export writes a new file
+  // and renames it into place; an in-place rewrite would change both.
+  fs::create_hard_link(out / "cube.stl", f.tmp.path / "before.stl");
+  f.renderCube(20);
+  json second = f.ok("export", json{{"format", "binstl"}, {"path", "out/cube.stl"}});
+  REQUIRE(second["path"] == "out/cube.stl");
+  REQUIRE(fs::file_size(out / "cube.stl") == second["bytes"].get<uintmax_t>());
+  REQUIRE_FALSE(fs::equivalent(out / "cube.stl", f.tmp.path / "before.stl"));
+
+  // The rename onto a non-empty folder fails: the folder is untouched and
+  // no temporary file is left behind.
+  fs::create_directories(out / "taken");
+  {
+    std::ofstream keep(out / "taken" / "keep.txt");
+    keep << "keep";
+  }
+  json failed = f.call("export", json{{"format", "binstl"}, {"path", "out/taken"}});
+  REQUIRE(failed["isError"] == true);
+  REQUIRE(fs::exists(out / "taken" / "keep.txt"));
+  size_t entries = 0;
+  for ([[maybe_unused]] const auto& entry : fs::directory_iterator(out)) ++entries;
+  REQUIRE(entries == 2);  // cube.stl and taken/
 }
 
 TEST_CASE("view_capture returns PNG images when offscreen GL is available", "[mcp][view]")

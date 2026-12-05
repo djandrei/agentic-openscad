@@ -10,6 +10,7 @@
 #include "core/parsersettings.h"
 #include "mcp/session/EngineSession.h"
 #include "mcp/library/Archive.h"
+#include "mcp/library/Process.h"
 #include "mcp/library/Registry.h"
 #include "mcp/protocol/Registry.h"
 #include "mcp/protocol/Server.h"
@@ -196,6 +197,88 @@ TEST_CASE("library tools install from an archive and make it usable", "[mcp][lib
   REQUIRE(f.call("library_remove", json{{"name", "mylib"}})["isError"] == true);
   REQUIRE(f.call("library_install", json{{"library", "MCAD"}})["isError"] == true);  // bundled
   REQUIRE(f.call("library_files", json{{"name", "../x"}})["isError"] == true);
+}
+
+namespace {
+
+// Entries of `dir` whose names start with '.', e.g. leftover temporary folders.
+size_t hiddenEntries(const fs::path& dir)
+{
+  size_t count = 0;
+  for (const auto& entry : fs::directory_iterator(dir)) {
+    if (entry.path().filename().string().front() == '.') ++count;
+  }
+  return count;
+}
+
+}  // namespace
+
+TEST_CASE("library install swaps the folder in and keeps it on failure", "[mcp][library]")
+{
+  Fixture f;
+  const fs::path libraries = f.tmp.path / "libraries";
+  const fs::path zip = f.makeLibraryZip();
+  f.ok("library_install", json{{"library", zip.string()}, {"dirName", "mylib"}});
+  REQUIRE(fs::exists(libraries / "mylib" / "shapes.scad"));
+
+  // A broken archive fails without touching the installed library.
+  const fs::path broken = f.downloads.path / "broken.zip";
+  {
+    std::ofstream out(broken, std::ios::binary);
+    out << "not a zip archive";
+  }
+  json failed = f.call("library_install", json{{"library", broken.string()}, {"dirName", "mylib"}});
+  REQUIRE(failed["isError"] == true);
+  REQUIRE(fs::exists(libraries / "mylib" / "shapes.scad"));
+  REQUIRE(fs::exists(libraries / "mylib" / "sub" / "extra.scad"));
+  REQUIRE(hiddenEntries(libraries) == 0);
+
+  // A successful reinstall replaces the whole folder: files the new archive
+  // lacks are gone, and nothing is left beside it.
+  const std::string smaller = mcp::library::createZip({{"mylib-2/only.scad", "module only() {}\n"}});
+  const fs::path smallerZip = f.downloads.path / "smaller.zip";
+  {
+    std::ofstream out(smallerZip, std::ios::binary);
+    out << smaller;
+  }
+  REQUIRE(
+    f.ok("library_install", json{{"library", smallerZip.string()}, {"dirName", "mylib"}})["files"] == 1);
+  REQUIRE(fs::exists(libraries / "mylib" / "only.scad"));
+  REQUIRE_FALSE(fs::exists(libraries / "mylib" / "shapes.scad"));
+  REQUIRE(hiddenEntries(libraries) == 0);
+}
+
+TEST_CASE("library install with git keeps the old folder when the clone fails", "[mcp][library]")
+{
+  if (!mcp::library::programAvailable("git")) SKIP("git is not available");
+  Fixture f;
+  const fs::path libraries = f.tmp.path / "libraries";
+  // A local repository reached through file://, which has no archive URL,
+  // so the install goes through git clone.
+  const fs::path repo = f.downloads.path / "gitlib";
+  fs::create_directories(repo);
+  {
+    std::ofstream out(repo / "lib.scad");
+    out << "module lib() {}\n";
+  }
+  const std::string dir = repo.string();
+  REQUIRE(mcp::library::runProcess({"git", "-C", dir, "init", "-q"}, nullptr) == 0);
+  REQUIRE(mcp::library::runProcess({"git", "-C", dir, "add", "lib.scad"}, nullptr) == 0);
+  REQUIRE(mcp::library::runProcess({"git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "-c",
+                                    "commit.gpgsign=false", "commit", "-q", "-m", "init"},
+                                   nullptr) == 0);
+
+  json installed = f.ok("library_install", json{{"library", "file://" + dir}, {"dirName", "gitlib"}});
+  REQUIRE(installed["method"] == "git");
+  REQUIRE(fs::exists(libraries / "gitlib" / "lib.scad"));
+  REQUIRE_FALSE(fs::exists(libraries / "gitlib" / ".git"));
+
+  json failed = f.call(
+    "library_install",
+    json{{"library", "file://" + (f.downloads.path / "missing").string()}, {"dirName", "gitlib"}});
+  REQUIRE(failed["isError"] == true);
+  REQUIRE(fs::exists(libraries / "gitlib" / "lib.scad"));
+  REQUIRE(hiddenEntries(libraries) == 0);
 }
 
 TEST_CASE("project registries extend the catalog", "[mcp][library]")
