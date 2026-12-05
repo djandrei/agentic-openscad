@@ -28,6 +28,16 @@ start; `--mcp-token` fixes it, `--mcp-token-file` writes it to a file):
 claude mcp add --transport http openscad http://127.0.0.1:7645/mcp --header "Authorization: Bearer <token>"
 ```
 
+With `--mcp-token-file FILE` the token stays out of stderr: the file is
+created owner-only (mode 0600) and complete in one step (a temporary file
+renamed into place), the printed command reads it with
+`$(cat 'FILE')`, and the file is removed when the server shuts down:
+on SIGINT/SIGTERM in headless mode, when the window is closed in the
+viewer (which does not handle signals), never after a crash or SIGKILL.
+`--mcp-port` must be between 1 and 65535, and `--mcp-token` /
+`--mcp-token-file` are refused together with `--mcp-stdio`, which has no
+token.
+
 *Tokens…* next to the server URL in the status bar opens the access-token
 list. It starts with the startup token (labelled `startup`); *Add…* creates
 another one with an optional label, *Delete* revokes one (a client using it
@@ -64,8 +74,13 @@ server.
 openscad --mcp-port 7645 --mcp-headless --project /path/to/project
 ```
 
-prints the URL, the token and the `claude mcp add` command on stderr. A
+prints the URL, the token and the `claude mcp add` command on stderr (with
+`--mcp-token-file`, the file path instead of the token; see above). A
 launch without a display behaves the same way on the default port.
+
+The server answers every request with `Connection: close`: one thread
+serves connections in turn, so a client that kept an idle connection open
+would hold up the others.
 
 ## Other clients
 
@@ -75,11 +90,22 @@ is a minimal standard-library client and doubles as an example.
 
 ## Requirements and environment
 
-- `view_capture` needs an offscreen OpenGL context (EGL is tried first, then
-  GLX; OSMesa if built with it). On a server without a GPU, Mesa's llvmpipe
-  through EGL works.
+- `view_capture` needs an offscreen OpenGL context. Which one depends on
+  the build: with GLEW (the default when OpenSCAD is linked against a
+  system OpenCSG older than 1.6) only GLX works, even when
+  `OPENSCAD_OFFSCREEN_CONTEXT=egl`, so a server without a display needs an
+  X server such as Xvfb (Mesa's llvmpipe is enough; this is the tested
+  setup). Builds with GLAD (OpenCSG 1.6 or newer, e.g.
+  `-DUSE_BUILTIN_OPENCSG=ON`) try EGL first, then GLX; OSMesa only if built
+  with `-DENABLE_OSMESA=ON`. Captures through EGL without an X server and
+  through OSMesa are not covered by the agentic tests.
 - `docs_update` and `library_install` need network access to openscad.org
-  and the forges; everything else is offline.
+  and the forges; everything else is offline. Downloads honour
+  `https_proxy`/`HTTPS_PROXY` (HTTPS through an HTTP CONNECT tunnel),
+  `http_proxy`/`HTTP_PROXY` and `no_proxy`/`NO_PROXY` (host names and
+  domain suffixes, or `*`). The proxy must be an `http://` URL without
+  credentials. Libraries installed with `git clone` use git's own proxy
+  settings.
 - `AGENTIC_OPENSCAD_DOCS_CACHE` overrides the documentation cache folder.
 - Set `OPENSCADPATH` for extra global library folders; project libraries
   (`<project>/libraries`) are always searched first.

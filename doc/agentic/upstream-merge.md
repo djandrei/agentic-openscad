@@ -25,7 +25,7 @@ points. Keep this list current whenever a hook is added or removed.
 | `cmake/Modules/info.cmake` | one `message(STATUS "MCP server: ...")` line | 0 |
 | `src/openscad.cc` | includes of `mcp/Options.h` and `mcp/headless/HeadlessMain.h` | 1 |
 | `src/openscad.cc` | `--mcp-stdio`, `--mcp-port`, `--mcp-headless`, `--mcp-token`, `--mcp-token-file`, `--project` options after the `run-all-gui-tests` block | 1 |
-| `src/openscad.cc` | `mcp::Options` filled and `mcp::runHeadless()` dispatched before the `cmdlinemode` decision | 1 |
+| `src/openscad.cc` | `mcp::Options` filled and validated (port range, no token options with `--mcp-stdio`) and `mcp::runHeadless()` dispatched before the `cmdlinemode` decision | 1 |
 | `src/openscad.cc` | `--classic` option; GUI branch runs `mcp::runViewerApp()` unless `--classic`; no-display branch runs headless | V0 |
 | `src/utils/printutils.{h,cc}` | `add_output_listener` / `remove_output_listener` and one call in `PRINT_NOCACHE` (structured message capture) | 3 |
 | `src/core/parsersettings.{h,cc}` | `add_librarydir_front` / `remove_librarydir` (project library folders on the search path) | 6 |

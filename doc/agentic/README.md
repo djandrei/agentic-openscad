@@ -48,8 +48,9 @@ and versioned (content hash) so the agent can detect concurrent changes.
 - *Headless*: `openscad --mcp-stdio --project DIR` (spawned by the MCP
   client over stdin/stdout), `openscad --mcp-port N --mcp-headless`, or
   any launch without a display. No window; captures are drawn with an
-  offscreen OpenGL context (EGL or OSMesa; a NULLGL build serves everything
-  except `view_capture`).
+  offscreen OpenGL context (GLX, EGL or OSMesa depending on the build, see
+  `client-setup.md`; a NULLGL build serves everything except
+  `view_capture`).
 
 **Feedback.** `check`, `preview` and `render` return the structured messages
 of that run (severity, text, file, line, column), counts, timing and, for
@@ -121,5 +122,6 @@ Library installation downloads archives from the configured registries; a
 - Packaging (AppImage and other installers) is unchanged from upstream.
 - SSE streaming of notifications over HTTP is not implemented; every tool
   works without it.
-- A single transport thread serves requests one at a time; `cancel` of a
-  running compile is therefore not offered (use `timeoutSeconds`).
+- A single transport thread serves requests one at a time, one request per
+  connection (`Connection: close`); `cancel` of a running compile is
+  therefore not offered (use `timeoutSeconds`).
