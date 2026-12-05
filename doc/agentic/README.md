@@ -67,7 +67,8 @@ searchable too.
 **Libraries.** `library_install BOSL2` downloads a library archive into
 `<project>/libraries/BOSL2`; that folder is first on the `use`/`include`
 search path while the project is open. The catalog is seeded from
-openscad.org and extensible with registries (JSON files or URLs).
+openscad.org and extensible with registries (JSON files in the project or
+https URLs).
 
 ## Architecture
 
@@ -107,7 +108,10 @@ revoke more for the running session, none are saved) and rejects foreign
 `Origin` headers, file tools cannot leave the project folder (symlinks are
 resolved), exports land inside the project, and there is no shell tool.
 Library installation downloads archives from the configured registries; a
-`git clone` fallback runs without a shell.
+`git clone` fallback runs without a shell. Downloads and clones use https
+only (redirects included), local archives and registries are read only from
+inside the project, downloads are size-capped, and a registry's `sha256` is
+checked (see `client-setup.md`).
 
 ## Testing
 

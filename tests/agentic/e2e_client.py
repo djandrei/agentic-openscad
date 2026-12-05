@@ -244,14 +244,16 @@ def run_scenario(client, project_dir, expect_mode=None):
     # Libraries
     import io
     import zipfile
-    zip_path = os.path.join(tempfile.gettempdir(), "agentic-e2e-lib.zip")
+    # Archives are read only from https or from inside the project.
+    zip_path = os.path.join(project, "agentic-e2e-lib.zip")
     with zipfile.ZipFile(zip_path, "w") as zf:
         zf.writestr("e2elib-main/shapes.scad", "module box(s = 10) { cube(s); }\n")
         zf.writestr("e2elib-main/README.md", "# e2elib\n")
     catalog = s.tool_ok("library_catalog", project=project, query="BOSL2")
     s.check(any(l["name"] == "BOSL2" for l in catalog.get("libraries", [])), "library_catalog lists BOSL2")
-    installed = s.tool_ok("library_install", project=project, library="file://" + zip_path, dirName="e2elib")
+    installed = s.tool_ok("library_install", project=project, library="agentic-e2e-lib.zip", dirName="e2elib")
     s.check(installed.get("files") == 2, "library_install extracts the archive")
+    os.remove(zip_path)
     files = s.tool_ok("library_files", project=project, name="e2elib", describe=True)
     s.check(any(m["name"] == "box" for d in files.get("described", []) for m in d.get("modules", [])),
             "library_files describes module box")

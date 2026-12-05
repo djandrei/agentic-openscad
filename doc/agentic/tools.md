@@ -276,7 +276,7 @@ List the libraries installed in the project's libraries folder.
 
 ### `library_install`
 
-Install a library into <project>/libraries/<name> so `use <name/file.scad>` works. `library` is a catalog name (e.g. BOSL2), a git repository URL on GitHub/GitLab/Codeberg (archive download) or elsewhere (git clone), or a zip URL/path. Reinstalls if already present.
+Install a library into <project>/libraries/<name> so `use <name/file.scad>` works. `library` is a catalog name (e.g. BOSL2), a git repository URL on GitHub/GitLab/Codeberg (archive download) or elsewhere (git clone), or a zip (https URL or a path inside the project). Only https downloads are allowed. Reinstalls if already present.
 
 | argument | type | description |
 |---|---|---|
@@ -309,7 +309,7 @@ List the library registries the project consults.
 
 ### `library_registry_add`
 
-Add a registry (URL or project-relative path of a JSON file with {"name", "libraries": [{name, repository, description, ref, docs, usage}]}) to the project; its entries extend or override the bundled catalog.
+Add a registry (https URL or project-relative path of a JSON file with {"name", "libraries": [{name, repository, description, ref, docs, usage, sha256}]}) to the project; its entries extend or override the bundled catalog. An entry's sha256 is checked against its downloaded archive.
 
 | argument | type | description |
 |---|---|---|

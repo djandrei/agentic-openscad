@@ -3,13 +3,16 @@
 #include <catch2/catch_all.hpp>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "core/Builtins.h"
 #include "core/parsersettings.h"
 #include "mcp/session/EngineSession.h"
 #include "mcp/library/Archive.h"
+#include "mcp/library/Download.h"
 #include "mcp/library/Process.h"
 #include "mcp/library/Registry.h"
 #include "mcp/protocol/Registry.h"
@@ -80,8 +83,9 @@ struct Fixture {
     return result["structuredContent"];
   }
 
-  // A zip laid out like a forge archive: one top-level folder.
-  fs::path makeLibraryZip()
+  // A zip laid out like a forge archive: one top-level folder, written to
+  // `folder` (by default the project, where installs may read it).
+  fs::path makeLibraryZip(const fs::path& folder = {})
   {
     const std::string zip = mcp::library::createZip({
       {"mylib-main/shapes.scad",
@@ -90,7 +94,7 @@ struct Fixture {
       {"mylib-main/README.md", "# mylib\n"},
       {"mylib-main/sub/extra.scad", "module extra() { sphere(1); }\n"},
     });
-    const fs::path path = downloads.path / "mylib.zip";
+    const fs::path path = (folder.empty() ? tmp.path : folder) / "mylib.zip";
     std::ofstream out(path, std::ios::binary);
     out << zip;
     return path;
@@ -157,8 +161,7 @@ TEST_CASE("library tools install from an archive and make it usable", "[mcp][lib
   REQUIRE(catalog["libraries"][0]["installed"] == false);
   REQUIRE(f.ok("library_installed")["libraries"].empty());
 
-  json installed =
-    f.ok("library_install", json{{"library", "file://" + zip.string()}, {"dirName", "mylib"}});
+  json installed = f.ok("library_install", json{{"library", "mylib.zip"}, {"dirName", "mylib"}});
   REQUIRE(installed["name"] == "mylib");
   REQUIRE(installed["method"] == "archive");
   REQUIRE(installed["files"] == 3);
@@ -222,7 +225,7 @@ TEST_CASE("library install swaps the folder in and keeps it on failure", "[mcp][
   REQUIRE(fs::exists(libraries / "mylib" / "shapes.scad"));
 
   // A broken archive fails without touching the installed library.
-  const fs::path broken = f.downloads.path / "broken.zip";
+  const fs::path broken = f.tmp.path / "broken.zip";
   {
     std::ofstream out(broken, std::ios::binary);
     out << "not a zip archive";
@@ -236,7 +239,7 @@ TEST_CASE("library install swaps the folder in and keeps it on failure", "[mcp][
   // A successful reinstall replaces the whole folder: files the new archive
   // lacks are gone, and nothing is left beside it.
   const std::string smaller = mcp::library::createZip({{"mylib-2/only.scad", "module only() {}\n"}});
-  const fs::path smallerZip = f.downloads.path / "smaller.zip";
+  const fs::path smallerZip = f.tmp.path / "smaller.zip";
   {
     std::ofstream out(smallerZip, std::ios::binary);
     out << smaller;
@@ -253,32 +256,96 @@ TEST_CASE("library install with git keeps the old folder when the clone fails", 
   if (!mcp::library::programAvailable("git")) SKIP("git is not available");
   Fixture f;
   const fs::path libraries = f.tmp.path / "libraries";
-  // A local repository reached through file://, which has no archive URL,
-  // so the install goes through git clone.
-  const fs::path repo = f.downloads.path / "gitlib";
-  fs::create_directories(repo);
-  {
-    std::ofstream out(repo / "lib.scad");
-    out << "module lib() {}\n";
-  }
-  const std::string dir = repo.string();
-  REQUIRE(mcp::library::runProcess({"git", "-C", dir, "init", "-q"}, nullptr) == 0);
-  REQUIRE(mcp::library::runProcess({"git", "-C", dir, "add", "lib.scad"}, nullptr) == 0);
-  REQUIRE(mcp::library::runProcess({"git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "-c",
-                                    "commit.gpgsign=false", "commit", "-q", "-m", "init"},
-                                   nullptr) == 0);
+  f.makeLibraryZip();
+  f.ok("library_install", json{{"library", "mylib.zip"}, {"dirName", "gitlib"}});
+  REQUIRE(fs::exists(libraries / "gitlib" / "shapes.scad"));
 
-  json installed = f.ok("library_install", json{{"library", "file://" + dir}, {"dirName", "gitlib"}});
-  REQUIRE(installed["method"] == "git");
-  REQUIRE(fs::exists(libraries / "gitlib" / "lib.scad"));
-  REQUIRE_FALSE(fs::exists(libraries / "gitlib" / ".git"));
-
-  json failed = f.call(
-    "library_install",
-    json{{"library", "file://" + (f.downloads.path / "missing").string()}, {"dirName", "gitlib"}});
+  // No archive URL is known for this host, so the install runs git clone,
+  // which fails: nothing listens on port 1.
+  json failed = f.call("library_install",
+                       json{{"library", "https://127.0.0.1:1/gitlib.git"}, {"dirName", "gitlib"}});
+  INFO(failed.dump());
   REQUIRE(failed["isError"] == true);
-  REQUIRE(fs::exists(libraries / "gitlib" / "lib.scad"));
+  REQUIRE(failed["content"][0]["text"].get<std::string>().find("git clone failed") != std::string::npos);
+  REQUIRE(fs::exists(libraries / "gitlib" / "shapes.scad"));
   REQUIRE(hiddenEntries(libraries) == 0);
+}
+
+TEST_CASE("library install refuses sources other than https and the project", "[mcp][library]")
+{
+  Fixture f;
+  const fs::path outside = f.makeLibraryZip(f.downloads.path);
+  auto refusal = [&](const std::string& library) {
+    json result = f.call("library_install", json{{"library", library}, {"dirName", "mylib"}});
+    INFO(result.dump());
+    REQUIRE(result["isError"] == true);
+    return result["content"][0]["text"].get<std::string>();
+  };
+
+  REQUIRE(refusal("file://" + outside.string()) ==
+          "refused file://" + outside.string() +
+            ": only https:// URLs and paths inside the project are allowed");
+  REQUIRE(refusal("file://" + f.downloads.path.string()).find("refused git clone of file://") == 0);
+  REQUIRE(refusal("http://example.invalid/mylib.zip") ==
+          "refused to download http://example.invalid/mylib.zip: only https:// URLs are allowed");
+  REQUIRE(refusal("http://example.invalid/owner/mylib.git").find("refused git clone of http://") == 0);
+  REQUIRE(refusal(outside.string()).find("path is outside the project folder") != std::string::npos);
+  REQUIRE(refusal("../" + outside.filename().string()).find("refused ../") == 0);
+  REQUIRE_FALSE(fs::exists(f.tmp.path / "libraries" / "mylib"));
+
+  // The same archive inside the project installs, by relative or absolute path.
+  const fs::path inside = f.makeLibraryZip();
+  REQUIRE(f.ok("library_install", json{{"library", inside.string()}, {"dirName", "mylib"}})["files"] ==
+          3);
+}
+
+TEST_CASE("library install checks a registry's sha256", "[mcp][library]")
+{
+  Fixture f;
+  const fs::path zip = f.makeLibraryZip();
+  std::string bytes;
+  {
+    std::ifstream in(zip, std::ios::binary);
+    bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  }
+  const std::string good = mcp::library::sha256Hex(bytes);
+  const std::string bad(64, '0');
+  auto writeRegistry = [&](const std::string& sha256) {
+    std::ofstream out(f.tmp.path / "registry.json");
+    out << json{{"name", "sums"},
+                {"libraries",
+                 json::array({json{{"name", "sumlib"}, {"repository", "mylib.zip"}, {"sha256", sha256}},
+                              json{{"name", "gitsum"},
+                                   {"repository", "https://example.invalid/o/gitsum.git"},
+                                   {"sha256", sha256}}})}}
+             .dump();
+  };
+
+  writeRegistry(bad);
+  f.ok("library_registry_add", json{{"location", "registry.json"}});
+  json mismatch = f.call("library_install", json{{"library", "sumlib"}});
+  REQUIRE(mismatch["isError"] == true);
+  REQUIRE(mismatch["content"][0]["text"] ==
+          "checksum mismatch for mylib.zip: the registry says sha256 " + bad + ", the download is " +
+            good);
+  REQUIRE_FALSE(fs::exists(f.tmp.path / "libraries" / "sumlib"));
+
+  // A checksum cannot be checked against a git clone, so that install is refused.
+  json unverifiable = f.call("library_install", json{{"library", "gitsum"}});
+  REQUIRE(unverifiable["isError"] == true);
+  REQUIRE(unverifiable["content"][0]["text"].get<std::string>().find("a git clone cannot be checked") !=
+          std::string::npos);
+
+  writeRegistry(good);
+  json installed = f.ok("library_install", json{{"library", "sumlib"}});
+  REQUIRE(installed["sha256"] == good);
+  REQUIRE(fs::exists(f.tmp.path / "libraries" / "sumlib" / "shapes.scad"));
+
+  writeRegistry("not-a-checksum");
+  json invalid = f.call("library_registry_add", json{{"location", "registry.json"}});
+  REQUIRE(invalid["isError"] == true);
+  REQUIRE(invalid["content"][0]["text"].get<std::string>().find("sha256 must be 64 hex digits") !=
+          std::string::npos);
 }
 
 TEST_CASE("project registries extend the catalog", "[mcp][library]")
@@ -304,4 +371,15 @@ TEST_CASE("project registries extend the catalog", "[mcp][library]")
     out << "{}";
   }
   REQUIRE(f.call("library_registry_add", json{{"location", "bad.json"}})["isError"] == true);
+
+  // Registries come from https or from inside the project only.
+  const fs::path outside = f.downloads.path / "registry.json";
+  fs::copy_file(f.tmp.path / "registry.json", outside);
+  for (const std::string location : std::vector<std::string>{
+         "http://example.invalid/registry.json", "file://" + outside.string(), outside.string()}) {
+    json refused = f.call("library_registry_add", json{{"location", location}});
+    INFO(refused.dump());
+    REQUIRE(refused["isError"] == true);
+    REQUIRE(refused["content"][0]["text"].get<std::string>().find("refused") == 0);
+  }
 }

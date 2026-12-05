@@ -4,10 +4,14 @@
 #include <cctype>
 #include <exception>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "mcp/library/Download.h"
+#include "mcp/protocol/Registry.h"
 #include "mcp/session/Project.h"
 
 namespace mcp::library {
@@ -16,7 +20,7 @@ using nlohmann::json;
 
 json LibraryEntry::toJson() const
 {
-  return json{{"name", name},
+  json result{{"name", name},
               {"description", description},
               {"repository", repository},
               {"ref", ref},
@@ -26,6 +30,8 @@ json LibraryEntry::toJson() const
               {"usage", usage},
               {"bundled", bundled},
               {"registry", source}};
+  if (!sha256.empty()) result["sha256"] = sha256;
+  return result;
 }
 
 std::vector<LibraryEntry> parseRegistry(const json& document, const std::string& sourceName)
@@ -45,6 +51,15 @@ std::vector<LibraryEntry> parseRegistry(const json& document, const std::string&
     entry.docs = item.value("docs", "");
     entry.category = item.value("category", "");
     entry.usage = item.value("usage", "");
+    entry.sha256 = item.value("sha256", "");
+    if (!entry.sha256.empty()) {
+      std::transform(entry.sha256.begin(), entry.sha256.end(), entry.sha256.begin(),
+                     [](unsigned char c) { return std::tolower(c); });
+      if (entry.sha256.size() != 64 ||
+          entry.sha256.find_first_not_of("0123456789abcdef") != std::string::npos) {
+        throw std::runtime_error("library '" + entry.name + "': sha256 must be 64 hex digits");
+      }
+    }
     entry.bundled = item.value("bundled", false);
     entry.source = document.value("name", sourceName);
     if (!entry.name.empty()) entries.push_back(std::move(entry));
@@ -73,6 +88,26 @@ void merge(std::vector<LibraryEntry>& into, const std::vector<LibraryEntry>& ext
 
 }  // namespace
 
+std::string fetchSource(const Project& project, const std::string& location)
+{
+  if (location.rfind("https://", 0) == 0 || location.rfind("http://", 0) == 0) {
+    return download(location);  // refuses http:// itself
+  }
+  if (location.find("://") != std::string::npos) {
+    throw ToolError("refused " + location +
+                    ": only https:// URLs and paths inside the project are allowed");
+  }
+  std::filesystem::path path;
+  try {
+    path = project.resolve(location);
+  } catch (const std::invalid_argument& e) {
+    throw ToolError(std::string("refused ") + location + ": " + e.what());
+  }
+  std::ifstream in(path, std::ios::binary);
+  if (!in) throw ToolError("cannot read " + location);
+  return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
 std::vector<LibraryEntry> loadRegistries(const Project& project, std::vector<std::string> *problems)
 {
   std::vector<LibraryEntry> entries = parseRegistry(json::parse(bundledRegistryJson()), "bundled");
@@ -81,14 +116,7 @@ std::vector<LibraryEntry> loadRegistries(const Project& project, std::vector<std
     if (!item.is_string()) continue;
     const std::string location = item.get<std::string>();
     try {
-      std::string text;
-      if (location.rfind("http://", 0) == 0 || location.rfind("https://", 0) == 0 ||
-          location.rfind("file://", 0) == 0) {
-        text = download(location);
-      } else {
-        text = download(project.resolve(location).string());
-      }
-      merge(entries, parseRegistry(json::parse(text), location));
+      merge(entries, parseRegistry(json::parse(fetchSource(project, location)), location));
     } catch (const std::exception& e) {
       if (problems) problems->push_back(location + ": " + e.what());
     }

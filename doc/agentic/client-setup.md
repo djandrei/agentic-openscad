@@ -101,11 +101,30 @@ is a minimal standard-library client and doubles as an example.
   through OSMesa are not covered by the agentic tests.
 - `docs_update` and `library_install` need network access to openscad.org
   and the forges; everything else is offline. Downloads honour
-  `https_proxy`/`HTTPS_PROXY` (HTTPS through an HTTP CONNECT tunnel),
-  `http_proxy`/`HTTP_PROXY` and `no_proxy`/`NO_PROXY` (host names and
-  domain suffixes, or `*`). The proxy must be an `http://` URL without
-  credentials. Libraries installed with `git clone` use git's own proxy
-  settings.
+  `https_proxy`/`HTTPS_PROXY` (HTTPS through an HTTP CONNECT tunnel) and
+  `no_proxy`/`NO_PROXY` (host names and domain suffixes, or `*`). The proxy
+  must be an `http://` URL without credentials. Libraries installed with
+  `git clone` use git's own proxy settings.
+- Download rules, for everything the server fetches (`docs_update`,
+  `library_install`, `library_registry_add` and the registries in the
+  project configuration):
+  - only `https://` URLs, and redirects only to `https://`; an `http://`
+    URL or a redirect to one is refused with an error naming the URL;
+  - `file://` URLs and local paths outside the project are refused. A zip
+    archive or registry file may be given as a path inside the project
+    (relative, or absolute but inside it);
+  - a download larger than `AGENTIC_OPENSCAD_MAX_DOWNLOAD_MB` megabytes
+    (default 64; the BOSL2 archive is about 8 MB) is aborted once it passes
+    the limit;
+  - a registry entry may carry `"sha256"` (64 hex digits, the SHA-256 of
+    its archive). The downloaded archive must match it, and such an entry
+    is never installed with `git clone`, which cannot be checked. Pin
+    `ref` to a tag so the archive stays the same. Entries without
+    `sha256` are not checked;
+  - `git clone` (for hosts without a known archive URL) accepts only
+    `https://` repositories and runs with git's `protocol.allow=never`,
+    `protocol.https.allow=always`, so redirects and anything git fetches on
+    its own stay on https.
 - `AGENTIC_OPENSCAD_DOCS_CACHE` overrides the documentation cache folder.
 - Set `OPENSCADPATH` for extra global library folders; project libraries
   (`<project>/libraries`) are always searched first.

@@ -4,11 +4,7 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
-#include <filesystem>
-#include <fstream>
 #include <initializer_list>
-#include <iterator>
-#include <limits>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -18,6 +14,7 @@
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 #include <boost/beast/ssl.hpp>
+#include <openssl/evp.h>
 
 #include "core/HTTPClient.h"
 #include "mcp/protocol/Registry.h"
@@ -33,12 +30,14 @@ namespace mcp::library {
 namespace {
 
 constexpr int kMaxRedirects = 5;
+constexpr std::uint64_t kDefaultMaxDownloadMegabytes = 64;
+constexpr const char *kMaxDownloadVariable = "AGENTIC_OPENSCAD_MAX_DOWNLOAD_MB";
 
-std::string readLocal(const std::filesystem::path& path)
+bool plainHttpAllowed = false;
+
+bool startsWith(const std::string& text, const char *prefix)
 {
-  std::ifstream in(path, std::ios::binary);
-  if (!in) throw ToolError("cannot read " + path.string());
-  return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  return text.rfind(prefix, 0) == 0;
 }
 
 struct Fetched {
@@ -125,8 +124,16 @@ Fetched exchange(Stream& stream, const ParsedURL& url, const std::string& target
 
   beast::flat_buffer buffer;
   http::response_parser<http::string_body> parser;
-  parser.body_limit(std::numeric_limits<std::uint64_t>::max());
-  http::read(stream, buffer, parser);
+  const std::uint64_t limit = maxDownloadBytes();
+  parser.body_limit(limit);
+  beast::error_code ec;
+  http::read(stream, buffer, parser, ec);
+  if (ec == http::error::body_limit) {
+    throw ToolError("download of " + url.scheme + "://" + url.host_header + url.target +
+                    " aborted: larger than the limit of " + std::to_string(limit / (1024 * 1024)) +
+                    " MB (" + kMaxDownloadVariable + ")");
+  }
+  if (ec) throw beast::system_error(ec);
   auto response = parser.release();
   Fetched result;
   result.status = response.result_int();
@@ -165,8 +172,8 @@ Fetched fetchOnce(const std::string& urlText)
 {
   const ParsedURL url = parseURL(urlText);
   if (!url.error.empty()) throw ToolError("invalid URL " + urlText + ": " + url.error);
-  if (url.scheme != "https" && url.scheme != "http") {
-    throw ToolError("unsupported URL scheme in " + urlText);
+  if (url.scheme != "https" && !(url.scheme == "http" && plainHttpAllowed)) {
+    throw ToolError("refused to download " + urlText + ": only https:// URLs are allowed");
   }
   // Through a proxy only the proxy's name is resolved here; the proxy
   // resolves the target host.
@@ -212,10 +219,48 @@ std::string resolveLocation(const std::string& base, const std::string& location
 
 }  // namespace
 
+std::uint64_t maxDownloadBytes()
+{
+  const char *value = std::getenv(kMaxDownloadVariable);
+  if (!value || !*value) return kDefaultMaxDownloadMegabytes * 1024 * 1024;
+  const std::string text = value;
+  const bool digits = text.size() <= 9 && text.find_first_not_of("0123456789") == std::string::npos;
+  const std::uint64_t megabytes = digits ? std::stoull(text) : 0;
+  if (megabytes == 0) {
+    throw ToolError(std::string(kMaxDownloadVariable) + " must be a positive whole number of megabytes");
+  }
+  return megabytes * 1024 * 1024;
+}
+
+std::string sha256Hex(const std::string& data)
+{
+  unsigned char digest[EVP_MAX_MD_SIZE];
+  unsigned int length = 0;
+  if (!EVP_Digest(data.data(), data.size(), digest, &length, EVP_sha256(), nullptr)) {
+    throw ToolError("cannot compute SHA-256");
+  }
+  static const char hex[] = "0123456789abcdef";
+  std::string result;
+  for (unsigned int i = 0; i < length; ++i) {
+    result += hex[digest[i] >> 4];
+    result += hex[digest[i] & 0x0f];
+  }
+  return result;
+}
+
+namespace testing {
+void allowPlainHttp(bool allow)
+{
+  plainHttpAllowed = allow;
+}
+}  // namespace testing
+
 std::string download(const std::string& url)
 {
-  if (url.rfind("file://", 0) == 0) return readLocal(url.substr(7));
-  if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) return readLocal(url);
+  if (!startsWith(url, "https://") && !(plainHttpAllowed && startsWith(url, "http://"))) {
+    throw ToolError("refused to download " + url + ": only https:// URLs are allowed");
+  }
+  maxDownloadBytes();  // an invalid limit fails before any connection
 
   std::string current = url;
   for (int hop = 0; hop <= kMaxRedirects; ++hop) {
@@ -228,7 +273,13 @@ std::string download(const std::string& url)
       throw ToolError("download failed for " + current + ": " + e.what());
     }
     if (fetched.status >= 300 && fetched.status < 400 && !fetched.location.empty()) {
-      current = resolveLocation(current, fetched.location);
+      const std::string next = resolveLocation(current, fetched.location);
+      // Redirects must stay on https, even from a test's plain-http server.
+      if (!startsWith(next, "https://")) {
+        throw ToolError("refused redirect from " + current + " to " + next +
+                        ": only https:// URLs are allowed");
+      }
+      current = next;
       continue;
     }
     if (fetched.status >= 400) {

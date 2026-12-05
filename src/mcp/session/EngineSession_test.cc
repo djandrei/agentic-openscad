@@ -157,7 +157,8 @@ TEST_CASE("EngineSession reports library changes and pause state", "[mcp][sessio
   f.call("project_open", json{{"path", f.tmp.path.string()}});
   auto *session = dynamic_cast<mcp::EngineSession *>(f.sessions.current());
   const std::string zip = mcp::library::createZip({{"lib-main/a.scad", "module a() {}\n"}});
-  const fs::path zipPath = f.tmp.path / ".." / ("agentic-lib-" + mcp::generateToken(4) + ".zip");
+  // Inside the project: archives are not read from anywhere else.
+  const fs::path zipPath = f.tmp.path / ("agentic-lib-" + mcp::generateToken(4) + ".zip");
   {
     std::ofstream out(zipPath, std::ios::binary);
     out << zip;

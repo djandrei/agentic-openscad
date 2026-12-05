@@ -19,7 +19,8 @@ struct LibraryEntry {
   std::string license;
   std::string docs;
   std::string category;
-  std::string usage;  // e.g. "include <BOSL2/std.scad>"
+  std::string usage;   // e.g. "include <BOSL2/std.scad>"
+  std::string sha256;  // lowercase hex SHA-256 of the archive, if the registry publishes one
   bool bundled = false;
   std::string source;  // registry name this entry came from
 
@@ -31,6 +32,12 @@ const std::string& bundledRegistryJson();
 
 // Parses a registry document: {"name": ..., "libraries": [{name, repository, ...}]}.
 std::vector<LibraryEntry> parseRegistry(const nlohmann::json& document, const std::string& sourceName);
+
+// The contents of a registry or archive `location`: an https:// URL is
+// downloaded, a path is read from inside the project (relative to it, or
+// absolute but inside it). file:// URLs, other schemes and paths outside the
+// project are refused with a ToolError.
+std::string fetchSource(const Project& project, const std::string& location);
 
 // Bundled entries plus the registries listed in the project config
 // (`registries`: paths relative to the project or URLs). Later registries

@@ -41,7 +41,8 @@ void registerLibraryTools(ToolRegistry& tools, SessionManager& sessions)
     "library_install",
     "Install a library into <project>/libraries/<name> so `use <name/file.scad>` works. `library` is "
     "a catalog name (e.g. BOSL2), a git repository URL on GitHub/GitLab/Codeberg (archive download) "
-    "or elsewhere (git clone), or a zip URL/path. Reinstalls if already present.",
+    "or elsewhere (git clone), or a zip (https URL or a path inside the project). Only https "
+    "downloads are allowed. Reinstalls if already present.",
     json{{"type", "object"},
          {"properties",
           json{{"project", projectArgSchema()},
@@ -104,9 +105,9 @@ void registerLibraryTools(ToolRegistry& tools, SessionManager& sessions)
 
   tools.add(ToolDef{
     "library_registry_add",
-    "Add a registry (URL or project-relative path of a JSON file with {\"name\", \"libraries\": "
-    "[{name, repository, description, ref, docs, usage}]}) to the project; its entries extend or "
-    "override the bundled catalog.",
+    "Add a registry (https URL or project-relative path of a JSON file with {\"name\", \"libraries\": "
+    "[{name, repository, description, ref, docs, usage, sha256}]}) to the project; its entries extend "
+    "or override the bundled catalog. An entry's sha256 is checked against its downloaded archive.",
     json{{"type", "object"},
          {"properties", json{{"project", projectArgSchema()}, {"location", json{{"type", "string"}}}}},
          {"required", json::array({"location"})},

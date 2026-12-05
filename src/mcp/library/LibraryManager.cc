@@ -61,7 +61,7 @@ bool validDirName(const std::string& name)
 
 bool isUrl(const std::string& s)
 {
-  return s.rfind("http://", 0) == 0 || s.rfind("https://", 0) == 0 || s.rfind("file://", 0) == 0;
+  return s.find("://") != std::string::npos;
 }
 
 bool endsWith(const std::string& s, const std::string& suffix)
@@ -167,16 +167,7 @@ json LibraryManager::registries() const
 json LibraryManager::addRegistry(const std::string& location)
 {
   // Validate before recording.
-  std::string text;
-  if (isUrl(location)) {
-    text = download(location);
-  } else {
-    try {
-      text = download(project_.resolve(location).string());
-    } catch (const std::invalid_argument& e) {
-      throw ToolError(e.what());
-    }
-  }
+  const std::string text = fetchSource(project_, location);
   std::vector<LibraryEntry> entries;
   try {
     entries = parseRegistry(json::parse(text), location);
@@ -217,17 +208,23 @@ json LibraryManager::installFromArchive(const std::string& bytes, const fs::path
 json LibraryManager::installWithGit(const std::string& repository, const std::string& ref,
                                     const fs::path& dir)
 {
+  if (repository.rfind("https://", 0) != 0) {
+    throw ToolError("refused git clone of " + repository + ": only https:// repositories are allowed");
+  }
   if (!programAvailable("git")) {
     throw ToolError("cannot download " + repository +
                     ": no archive URL is known for this host and git is not available");
   }
   size_t count = 0;
   replaceDirectory(dir, [&](const fs::path& temp) {
-    std::vector<std::string> args{"git", "clone", "--depth", "1"};
+    // Only https, also for redirects and anything git would fetch on its own.
+    std::vector<std::string> args{
+      "git", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "clone", "--depth", "1"};
     if (!ref.empty()) {
       args.push_back("--branch");
       args.push_back(ref);
     }
+    args.push_back("--");
     args.push_back(repository);
     args.push_back(temp.string());
     std::string output;
@@ -262,9 +259,24 @@ json LibraryManager::install(const std::string& nameOrUrl, const std::string& re
   json info{{"repository", repository}, {"ref", useRef}, {"dir", name}, {"installedAt", nowIso()}};
   if (entry) info["registry"] = entry->source;
 
+  // An archive is checked against the registry's checksum when it has one.
+  const std::string expectedSha256 = entry ? entry->sha256 : "";
+  auto fetchArchive = [&](const std::string& location) {
+    std::string bytes = fetchSource(project_, location);
+    if (!expectedSha256.empty()) {
+      const std::string actual = sha256Hex(bytes);
+      if (actual != expectedSha256) {
+        throw ToolError("checksum mismatch for " + location + ": the registry says sha256 " +
+                        expectedSha256 + ", the download is " + actual);
+      }
+      info["sha256"] = actual;
+    }
+    return bytes;
+  };
+
   const bool archiveSource = endsWith(lower(repository), ".zip") || (!isUrl(repository) && !entry);
   if (archiveSource) {
-    info.update(installFromArchive(download(repository), dir));
+    info.update(installFromArchive(fetchArchive(repository), dir));
     info["method"] = "archive";
     info["url"] = repository;
     return record(name, info);
@@ -274,7 +286,7 @@ json LibraryManager::install(const std::string& nameOrUrl, const std::string& re
   std::string lastError;
   for (const auto& url : candidates) {
     try {
-      info.update(installFromArchive(download(url), dir));
+      info.update(installFromArchive(fetchArchive(url), dir));
       info["method"] = "archive";
       info["url"] = url;
       if (useRef.empty()) {
@@ -290,6 +302,11 @@ json LibraryManager::install(const std::string& nameOrUrl, const std::string& re
   if (!candidates.empty() && !programAvailable("git")) {
     throw ToolError("no archive found for " + repository + (useRef.empty() ? "" : " at " + useRef) +
                     " (" + lastError + ")");
+  }
+  if (!expectedSha256.empty()) {
+    throw ToolError("cannot install " + repository +
+                    ": the registry gives a sha256, which a git clone cannot be checked against" +
+                    (lastError.empty() ? "" : " (" + lastError + ")"));
   }
   info.update(installWithGit(repository, useRef, dir));
   return record(name, info);
