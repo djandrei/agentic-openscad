@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "mcp/BuildInfo.h"
+#include "mcp/Capabilities.h"
 #include "mcp/session/EngineSession.h"
 #include "mcp/protocol/Registry.h"
 #include "mcp/protocol/Server.h"
@@ -108,6 +109,7 @@ int runHeadless(const Options& options)
   registerParamTools(tools, sessions);
   registerLibraryTools(tools, sessions);
   registerDocsTools(tools, sessions);
+  applyCapabilities(tools, capabilitiesOff());
   registerDocsResources(resources, prompts, sessions);
   Server server(ServerInfo{serverName(), openscad_versionnumber, serverInstructions()}, tools, resources,
                 prompts);

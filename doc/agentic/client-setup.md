@@ -126,6 +126,22 @@ is a minimal standard-library client and doubles as an example.
     `protocol.https.allow=always`, so redirects and anything git fetches on
     its own stay on https.
 - `AGENTIC_OPENSCAD_DOCS_CACHE` overrides the documentation cache folder.
+- `AGENTIC_CAPABILITIES_OFF` switches capabilities off for the whole
+  process. It is a comma-separated list, read once at server start; empty
+  and unknown names are ignored, and nothing the agent or the project
+  configuration does can switch a capability back on. `status` reports the
+  set as `capabilitiesOff`. Names:
+  - `network`: `library_install`, `library_registry_add`,
+    `library_catalog` and `docs_update` are not registered, so they are
+    missing from `tools/list` and a call fails with `Unknown tool`. The
+    `library-usage` prompt then reads only the bundled catalogue, and any
+    other download is refused before it connects. Installed libraries and
+    the documentation cache stay usable.
+  - `code`: accepted; it turns nothing off, because no tool runs code other
+    than the OpenSCAD language.
+
+  For example `AGENTIC_CAPABILITIES_OFF=network openscad --mcp-stdio
+  --project DIR` gives an offline server.
 - Set `OPENSCADPATH` for extra global library folders; project libraries
   (`<project>/libraries`) are always searched first.
 

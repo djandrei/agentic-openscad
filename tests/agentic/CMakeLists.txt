@@ -20,6 +20,15 @@ add_test(NAME agentic-e2e-http-headless
 )
 set_tests_properties(agentic-e2e-http-headless PROPERTIES ENVIRONMENT "${AGENTIC_TEST_ENV}" TIMEOUT 600)
 
+# Capability switch (H-11): with network off the downloading tools are not
+# registered. "foo" checks that an unknown name is ignored.
+add_test(NAME agentic-e2e-network-off-stdio
+  CONFIGURATIONS Default
+  COMMAND ${Python3_EXECUTABLE} ${AGENTIC_E2E} --stdio $<TARGET_FILE:OpenSCADExe> --expect-network-off
+)
+set_tests_properties(agentic-e2e-network-off-stdio PROPERTIES
+  ENVIRONMENT "${AGENTIC_TEST_ENV};AGENTIC_CAPABILITIES_OFF=network,foo" TIMEOUT 600)
+
 if(NOT HEADLESS)
   find_program(XVFB_RUN xvfb-run)
   if(XVFB_RUN)
@@ -31,6 +40,14 @@ if(NOT HEADLESS)
               ${Python3_EXECUTABLE} ${AGENTIC_E2E} --launch $<TARGET_FILE:OpenSCADExe> --launch-mode gui
     )
     set_tests_properties(agentic-e2e-gui PROPERTIES ENVIRONMENT "${AGENTIC_TEST_ENV}" TIMEOUT 600)
+    add_test(NAME agentic-e2e-network-off-gui
+      CONFIGURATIONS Default
+      COMMAND ${XVFB_RUN} -a --server-args=-screen\ 0\ 1280x1024x24
+              ${Python3_EXECUTABLE} ${AGENTIC_E2E} --launch $<TARGET_FILE:OpenSCADExe> --launch-mode gui
+              --expect-network-off
+    )
+    set_tests_properties(agentic-e2e-network-off-gui PROPERTIES
+      ENVIRONMENT "${AGENTIC_TEST_ENV};AGENTIC_CAPABILITIES_OFF=network,foo" TIMEOUT 600)
   else()
     message(STATUS "xvfb-run not found: the agentic-e2e-gui test is not registered")
   endif()

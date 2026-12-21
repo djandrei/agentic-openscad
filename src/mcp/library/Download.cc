@@ -17,6 +17,7 @@
 #include <openssl/evp.h>
 
 #include "core/HTTPClient.h"
+#include "mcp/Capabilities.h"
 #include "mcp/protocol/Registry.h"
 
 namespace beast = boost::beast;
@@ -257,6 +258,10 @@ void allowPlainHttp(bool allow)
 
 std::string download(const std::string& url)
 {
+  if (networkOff()) {
+    throw ToolError("refused to download " + url +
+                    ": the network capability is switched off (AGENTIC_CAPABILITIES_OFF)");
+  }
   if (!startsWith(url, "https://") && !(plainHttpAllowed && startsWith(url, "http://"))) {
     throw ToolError("refused to download " + url + ": only https:// URLs are allowed");
   }

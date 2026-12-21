@@ -3,6 +3,7 @@
 #include <string>
 
 #include "mcp/BuildInfo.h"
+#include "mcp/Capabilities.h"
 #include "version.h"
 
 namespace mcp {
@@ -61,6 +62,7 @@ void registerCoreTools(ToolRegistry& tools, SessionManager& sessions)
       }
       json result{{"mode", sessions.mode()}, {"projects", projects}};
       result["current"] = sessions.current() ? json(sessions.current()->project().id()) : json(nullptr);
+      result["capabilitiesOff"] = capabilitiesOff();
       return ToolResult::data(result);
     }});
 

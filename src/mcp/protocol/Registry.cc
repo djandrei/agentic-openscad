@@ -1,5 +1,6 @@
 #include "mcp/protocol/Registry.h"
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <utility>
@@ -57,6 +58,13 @@ void ToolRegistry::add(ToolDef def)
     }
   }
   tools_.push_back(std::move(def));
+}
+
+void ToolRegistry::remove(const std::string& name)
+{
+  tools_.erase(std::remove_if(tools_.begin(), tools_.end(),
+                              [&name](const ToolDef& tool) { return tool.name == name; }),
+               tools_.end());
 }
 
 const ToolDef *ToolRegistry::find(const std::string& name) const

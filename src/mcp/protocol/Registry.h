@@ -60,6 +60,8 @@ class ToolRegistry
 {
 public:
   void add(ToolDef def);
+  // Removes the tool named `name`; does nothing when there is none.
+  void remove(const std::string& name);
   const ToolDef *find(const std::string& name) const;
   json listJson() const;
   size_t size() const { return tools_.size(); }

@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 
+#include "mcp/Capabilities.h"
 #include "mcp/docs/Docs.h"
 #include "mcp/library/Registry.h"
 #include "mcp/tools/CoreTools.h"
@@ -239,7 +240,9 @@ void registerDocsResources(ResourceRegistry& resources, PromptRegistry& prompts,
       std::vector<std::string> problems;
       const Project *project = sessions.current() ? &sessions.current()->project() : nullptr;
       std::vector<library::LibraryEntry> entries;
-      if (project) entries = library::loadRegistries(*project, &problems);
+      // With the network switched off only the bundled catalogue is used: the
+      // project's registries may need a download.
+      if (project && !networkOff()) entries = library::loadRegistries(*project, &problems);
       else entries = library::parseRegistry(json::parse(library::bundledRegistryJson()), "bundled");
       if (const auto *entry = library::findEntry(entries, name)) {
         text +=

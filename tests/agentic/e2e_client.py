@@ -174,6 +174,7 @@ def run_scenario(client, project_dir, expect_mode=None):
 
     status = s.tool_ok("status")
     s.check(status["current"] == project, "status reports the current project")
+    s.check(status.get("capabilitiesOff") == [], "status reports no capability switched off")
 
     # Compile feedback
     s.tool_ok("file_write", project=project, path="main.scad", content="cube(10);\nsphere(;\n")
@@ -289,6 +290,56 @@ def run_scenario(client, project_dir, expect_mode=None):
     return s.failures == 0
 
 
+NETWORK_TOOLS = ["library_install", "library_registry_add", "library_catalog", "docs_update"]
+OFFLINE_TOOLS = ["version", "status", "project_open", "project_set", "file_read", "file_write", "preview",
+                 "render", "view_capture", "export", "params_get", "library_remove", "library_files",
+                 "library_registry_list", "library_installed", "docs_search", "docs_page", "docs_builtin",
+                 "docs_status"]
+
+
+def run_network_off_scenario(client, project_dir):
+    """Expects the server to run with AGENTIC_CAPABILITIES_OFF=network,foo."""
+    s = Scenario(client)
+    init = client.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                         "clientInfo": {"name": "e2e", "version": "0"}})
+    s.check("result" in init, "initialize succeeds")
+    client.notify("notifications/initialized")
+
+    def listed():
+        return {t["name"] for t in client.request("tools/list")["result"]["tools"]}
+
+    names = listed()
+    for tool in NETWORK_TOOLS:
+        s.check(tool not in names, f"tool {tool} not listed")
+    for tool in OFFLINE_TOOLS:
+        s.check(tool in names, f"tool {tool} listed")
+
+    project = s.tool_ok("project_open", path=project_dir)["id"]
+    for tool in NETWORK_TOOLS:
+        response = client.request("tools/call", {"name": tool, "arguments": {"project": project}})
+        error = response.get("error", {})
+        s.check(error.get("code") == -32602 and error.get("message") == f"Unknown tool: {tool}",
+                f"calling {tool} fails as an unknown tool")
+
+    status = s.tool_ok("status")
+    s.check(status.get("capabilitiesOff") == ["network"], "status reports network off and ignores foo")
+
+    s.tool_ok("project_set", project=project, autoPreview=False)
+    rejected = client.request("tools/call", {"name": "project_set",
+                                             "arguments": {"project": project, "capabilities": []}})
+    s.check("error" in rejected, "project_set rejects a capabilities argument")
+    names = listed()
+    s.check(all(tool not in names for tool in NETWORK_TOOLS), "project_set cannot bring the network tools back")
+
+    s.tool_ok("library_registry_list", project=project)
+    prompt = client.request("prompts/get", {"name": "library-usage", "arguments": {"name": "BOSL2"}})
+    text = prompt.get("result", {}).get("messages", [{}])[0].get("content", {}).get("text", "")
+    s.check("Repository:" in text, "library-usage prompt answers from the bundled catalogue")
+
+    print(f"{s.steps - s.failures}/{s.steps} checks passed")
+    return s.failures == 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--stdio", nargs="+", metavar="CMD", help="openscad binary (and extra args) to spawn with --mcp-stdio")
@@ -299,6 +350,8 @@ def main():
     parser.add_argument("--token", default="", help="bearer token for --url")
     parser.add_argument("--project", help="project folder (a temporary one is created when omitted)")
     parser.add_argument("--expect-mode", choices=["viewer", "headless"], help="assert the session mode")
+    parser.add_argument("--expect-network-off", action="store_true",
+                        help="run the AGENTIC_CAPABILITIES_OFF=network,foo scenario instead of the full one")
     args = parser.parse_args()
 
     project_dir = args.project or tempfile.mkdtemp(prefix="agentic-e2e-")
@@ -317,7 +370,10 @@ def main():
         parser.error("one of --stdio, --launch or --url is required")
 
     try:
-        ok = run_scenario(client, project_dir, args.expect_mode)
+        if args.expect_network_off:
+            ok = run_network_off_scenario(client, project_dir)
+        else:
+            ok = run_scenario(client, project_dir, args.expect_mode)
     finally:
         client.close()
         if launched:

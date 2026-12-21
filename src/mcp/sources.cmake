@@ -7,6 +7,7 @@
 
 list(APPEND CORE_SOURCES
   src/mcp/BuildInfo.cc
+  src/mcp/Capabilities.cc
   src/mcp/docs/BuiltinDocs.cc
   src/mcp/docs/Docs.cc
   src/mcp/docs/Html.cc
