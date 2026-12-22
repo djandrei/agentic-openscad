@@ -46,7 +46,9 @@ printf '%s\n' "$COMMIT" > "$STAGE/COMMIT.txt"
 
 # Tracked files (symlinks kept as links), then the two generated files.
 git ls-files -z --recurse-submodules > "$STAGE/files"
-TAR_FLAGS=(--sort=name --mtime="$MTIME" --owner=0 --group=0 --numeric-owner --no-recursion)
+# Permissions are normalized (u+rw, go=r plus x where git marks the file
+# executable) so the tarball does not depend on the umask of the checkout.
+TAR_FLAGS=(--sort=name --mtime="$MTIME" --owner=0 --group=0 --numeric-owner "--mode=u+rw,go=rX" --no-recursion)
 tar -cf "$STAGE/src.tar" "${TAR_FLAGS[@]}" --transform "s,^,${NAME}/," --null -T "$STAGE/files"
 tar -rf "$STAGE/src.tar" "${TAR_FLAGS[@]}" -C "$STAGE" --transform "s,^,${NAME}/," VERSION.txt COMMIT.txt
 gzip -n -9 < "$STAGE/src.tar" > "$OUTDIR/${NAME}-src.tar.gz"
