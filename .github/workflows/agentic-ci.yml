@@ -8,6 +8,8 @@ on:
     branches:
       - agentic
   workflow_dispatch:
+  # Called by agentic-release.yml before a release is published.
+  workflow_call:
 
 jobs:
   build:

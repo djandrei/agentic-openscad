@@ -15,6 +15,8 @@ Documents in this folder:
   headless mode.
 - `tools.md`: generated reference of every tool, resource and prompt.
 - `upstream-merge.md`: how the fork tracks upstream OpenSCAD.
+- `releases/`: the notes of each release (`agentic-YYYY.MM.N.md`); pushing
+  the tag of that name publishes the release (`agentic-release.yml`).
 - `baseline-tests.txt`: the upstream test baseline recorded before the fork's
   changes.
 

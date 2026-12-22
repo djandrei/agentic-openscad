@@ -29,6 +29,8 @@ points. Keep this list current whenever a hook is added or removed.
 | `tests/agentic/` | Fixture projects and the end-to-end client |
 | `doc/agentic/` | Fork documentation |
 | `.github/workflows/agentic-ci.yml` | Fork CI |
+| `.github/workflows/agentic-release.yml` | Fork releases: a pushed `agentic-YYYY.MM.N` tag publishes the source tarball and AppImage |
+| `scripts/agentic/` | Release scripts used by `agentic-release.yml` (they also run locally) |
 
 ## Hook points in upstream files
 
