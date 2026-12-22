@@ -22,7 +22,9 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 # Keep the documentation cache out of the user's home and avoid the network.
 export AGENTIC_OPENSCAD_DOCS_CACHE="$WORK/docs-cache"
 
-REPORTED="$("$APPIMAGE" --version 2>&1)"
+# Print the output even when the AppImage fails to start (e.g. a missing
+# host library), so the log shows why.
+REPORTED="$("$APPIMAGE" --version 2>&1)" || { echo "$REPORTED" >&2; echo "error: the AppImage did not start" >&2; exit 1; }
 echo "$REPORTED"
 [ "$REPORTED" = "OpenSCAD version ${VERSION}" ] || { echo "error: unexpected version" >&2; exit 1; }
 
