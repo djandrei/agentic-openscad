@@ -49,11 +49,34 @@ struct ToolResult {
   json toJson() const;
 };
 
+// What a client may assume about a tool before calling it (MCP tool annotations).
+// Clients use them to approve calls, so all four are always stated: MCP's
+// defaults for missing ones are "destructive" and "open world".
+struct ToolHints {
+  bool readOnly;     // changes no file or setting
+  bool destructive;  // may replace or remove existing data
+  bool idempotent;   // repeating the call changes nothing more
+  bool openWorld;    // reaches the network
+
+  json toJson() const;
+};
+
+namespace hints {
+constexpr ToolHints kReads{true, false, true, false};
+constexpr ToolHints kReadsNetwork{true, false, true, true};
+constexpr ToolHints kChangesState{false, false, true, false};
+constexpr ToolHints kReplacesFiles{false, true, true, false};
+constexpr ToolHints kEditsFiles{false, true, false, false};
+constexpr ToolHints kInstalls{false, true, false, true};
+constexpr ToolHints kDownloads{false, false, false, true};
+}  // namespace hints
+
 struct ToolDef {
   std::string name;
   std::string description;
   json inputSchema = json{{"type", "object"}, {"properties", json::object()}};
   std::function<ToolResult(const json& args)> handler;
+  std::optional<ToolHints> hints = std::nullopt;
 };
 
 class ToolRegistry

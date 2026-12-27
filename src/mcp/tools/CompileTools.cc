@@ -117,46 +117,55 @@ void registerCompileTools(ToolRegistry& tools, SessionManager& sessions)
     "Parse a file without evaluating it. Fast syntax check; returns parser errors with line and "
     "column.",
     compileSchema(false),
-    [&sessions](const json& args) { return runCompile(sessions, args, CompileMode::Check, "check"); }});
+    [&sessions](const json& args) { return runCompile(sessions, args, CompileMode::Check, "check"); },
+    hints::kReads});
 
   tools.add(ToolDef{
     "preview",
     "Evaluate a file the way F5 does: parse, run the script and build the CSG tree. Returns every "
     "message of the run (errors, warnings, echo output) with file/line, counts and timing. In GUI "
     "mode the result is shown in the 3D view.",
-    compileSchema(true), [&sessions](const json& args) {
+    compileSchema(true),
+    [&sessions](const json& args) {
       return runCompile(sessions, args, CompileMode::Preview, "preview");
-    }});
+    },
+    hints::kReads});
 
   tools.add(ToolDef{
     "render",
     "Evaluate a file the way F6 does: full geometry evaluation. Slower than preview but yields the "
     "final mesh; the result includes a geometry summary (dimension, facets, bounding box) besides "
     "the messages. In GUI mode the mesh is shown in the 3D view.",
-    compileSchema(true), [&sessions](const json& args) {
-      return runCompile(sessions, args, CompileMode::Render, "render");
-    }});
+    compileSchema(true),
+    [&sessions](const json& args) { return runCompile(sessions, args, CompileMode::Render, "render"); },
+    hints::kReads});
 
   tools.add(ToolDef{"ast_dump",
                     "Return the parsed abstract syntax tree of a file as OpenSCAD source text.",
-                    compileSchema(false), [&sessions](const json& args) {
+                    compileSchema(false),
+                    [&sessions](const json& args) {
                       return runDump(sessions, args, CompileMode::Check, &EngineResult::ast, "ast");
-                    }});
+                    },
+                    hints::kReads});
 
   tools.add(ToolDef{
     "csg_tree_dump",
     "Evaluate a file and return the resulting CSG tree (the .csg export: every primitive with its "
     "resolved parameters and transforms).",
-    compileSchema(true), [&sessions](const json& args) {
+    compileSchema(true),
+    [&sessions](const json& args) {
       return runDump(sessions, args, CompileMode::Preview, &EngineResult::csgTree, "csg_tree");
-    }});
+    },
+    hints::kReads});
 
   tools.add(ToolDef{
     "csg_products_dump",
     "Evaluate a file and return the normalized CSG products (the .term export) used for preview.",
-    compileSchema(true), [&sessions](const json& args) {
+    compileSchema(true),
+    [&sessions](const json& args) {
       return runDump(sessions, args, CompileMode::Preview, &EngineResult::csgProducts, "csg_products");
-    }});
+    },
+    hints::kReads});
 
   tools.add(ToolDef{
     "log_get",
@@ -176,7 +185,8 @@ void registerCompileTools(ToolRegistry& tools, SessionManager& sessions)
       json list = json::array();
       for (const auto& message : messages) list.push_back(message.toJson());
       return ToolResult::data(json{{"messages", list}, {"lastSeq", log.lastSeq()}});
-    }});
+    },
+    hints::kReads});
 }
 
 }  // namespace mcp

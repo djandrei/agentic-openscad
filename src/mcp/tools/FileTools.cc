@@ -48,7 +48,8 @@ void registerFileTools(ToolRegistry& tools, SessionManager& sessions)
               json list = json::array();
               for (const auto& entry : entries) list.push_back(entry.toJson());
               return ToolResult::data(json{{"files", list}, {"truncated", truncated}});
-            }});
+            },
+            hints::kReads});
 
   tools.add(ToolDef{
     "file_read",
@@ -70,7 +71,8 @@ void registerFileTools(ToolRegistry& tools, SessionManager& sessions)
       const auto content = session.files().read(args["path"].get<std::string>(),
                                                 args.value("startLine", 1), args.value("lineCount", 0));
       return ToolResult::data(content.toJson());
-    }});
+    },
+    hints::kReads});
 
   tools.add(ToolDef{
     "file_write",
@@ -118,7 +120,8 @@ void registerFileTools(ToolRegistry& tools, SessionManager& sessions)
       }
       session.fileWritten(change);
       return ToolResult::data(change.toJson());
-    }});
+    },
+    hints::kEditsFiles});
 
   tools.add(
     ToolDef{"file_rename", "Rename or move a project file (the target must not exist).",
@@ -135,7 +138,8 @@ void registerFileTools(ToolRegistry& tools, SessionManager& sessions)
               session.files().rename(from, to);
               session.fileRenamed(from, to);
               return ToolResult::data(json{{"from", from}, {"to", to}});
-            }});
+            },
+            hints::kReplacesFiles});
 
   tools.add(
     ToolDef{"file_delete", "Delete a project file.",
@@ -150,7 +154,8 @@ void registerFileTools(ToolRegistry& tools, SessionManager& sessions)
               session.files().remove(path);
               session.fileRemoved(path);
               return ToolResult::data(json{{"path", path}, {"deleted", true}});
-            }});
+            },
+            hints::kReplacesFiles});
 }
 
 }  // namespace mcp

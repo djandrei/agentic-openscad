@@ -37,7 +37,8 @@ void registerParamTools(ToolRegistry& tools, SessionManager& sessions)
     [&sessions](const json& args) {
       auto& session = sessions.resolve(args);
       return ToolResult::data(session.paramsGet(fileOf(args, session)));
-    }});
+    },
+    hints::kReads});
 
   tools.add(ToolDef{
     "params_set",
@@ -62,7 +63,8 @@ void registerParamTools(ToolRegistry& tools, SessionManager& sessions)
       return ToolResult::data(session.paramsSet(
         fileOf(args, session), args.value("values", json::object()), args.value("preset", std::string()),
         args.value("reset", false), args.value("full", false)));
-    }});
+    },
+    hints::kChangesState});
 
   tools.add(ToolDef{"params_presets_list",
                     "List the customizer presets stored next to a file (<file>.json) with their values.",
@@ -72,7 +74,8 @@ void registerParamTools(ToolRegistry& tools, SessionManager& sessions)
                     [&sessions](const json& args) {
                       auto& session = sessions.resolve(args);
                       return ToolResult::data(session.presetsList(fileOf(args, session)));
-                    }});
+                    },
+                    hints::kReads});
 
   tools.add(
     ToolDef{"params_preset_save",
@@ -88,7 +91,8 @@ void registerParamTools(ToolRegistry& tools, SessionManager& sessions)
               auto& session = sessions.resolve(args);
               return ToolResult::data(
                 session.presetSave(fileOf(args, session), args["name"].get<std::string>()));
-            }});
+            },
+            hints::kReplacesFiles});
 }
 
 }  // namespace mcp

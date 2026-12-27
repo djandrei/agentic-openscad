@@ -46,7 +46,8 @@ void registerCoreTools(ToolRegistry& tools, SessionManager& sessions)
                                            {"server", serverName()},
                                            {"protocolVersion", protocolVersion()},
                                            {"mode", sessions.mode()}});
-            }});
+            },
+            hints::kReads});
 
   tools.add(ToolDef{
     "status", "Report the run mode, the open projects and which one is current.",
@@ -64,7 +65,8 @@ void registerCoreTools(ToolRegistry& tools, SessionManager& sessions)
       result["current"] = sessions.current() ? json(sessions.current()->project().id()) : json(nullptr);
       result["capabilitiesOff"] = capabilitiesOff();
       return ToolResult::data(result);
-    }});
+    },
+    hints::kReads});
 
   tools.add(ToolDef{
     "project_open",
@@ -82,7 +84,8 @@ void registerCoreTools(ToolRegistry& tools, SessionManager& sessions)
       info.update(session.status());
       info["mode"] = sessions.mode();
       return ToolResult::data(info);
-    }});
+    },
+    hints::kChangesState});
 
   tools.add(
     ToolDef{"project_list", "List the open projects.",
@@ -95,7 +98,8 @@ void registerCoreTools(ToolRegistry& tools, SessionManager& sessions)
                 list.push_back(entry);
               }
               return ToolResult::data(json{{"projects", list}});
-            }});
+            },
+            hints::kReads});
 
   tools.add(
     ToolDef{"project_info",
@@ -109,7 +113,8 @@ void registerCoreTools(ToolRegistry& tools, SessionManager& sessions)
               info.update(session.status());
               info["mode"] = sessions.mode();
               return ToolResult::data(info);
-            }});
+            },
+            hints::kReads});
 
   tools.add(ToolDef{
     "project_set",
@@ -136,7 +141,8 @@ void registerCoreTools(ToolRegistry& tools, SessionManager& sessions)
         project.config()["autoPreview"] = args["autoPreview"].get<bool>();
       project.save();
       return ToolResult::data(project.infoJson());
-    }});
+    },
+    hints::kChangesState});
 }
 
 }  // namespace mcp

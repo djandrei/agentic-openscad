@@ -2,6 +2,23 @@
 
 Generated from `tools/list` of `openscad --mcp-stdio` (40 tools). Arguments marked * are required. Every project-scoped tool accepts an optional `project` argument (the project folder); it defaults to the current project.
 
+## Hints for clients
+
+Every tool carries the four MCP annotations, so that a client can approve
+harmless calls by itself and ask about the others. They describe the tool as
+a whole, not one call: `view_capture` counts as writing because `path` can
+replace an image.
+
+| Tools | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |
+|---|---|---|---|---|
+| `version` `status` `project_list` `project_info` `file_list` `file_read` `check` `preview` `render` `ast_dump` `csg_tree_dump` `csg_products_dump` `log_get` `camera_get` `geometry_info` `params_get` `params_presets_list` `library_installed` `library_files` `library_registry_list` `docs_search` `docs_page` `docs_builtin` `docs_status` | true | false | true | false |
+| `library_catalog` | true | false | true | true |
+| `project_open` `project_set` `camera_set` `view_options` `params_set` | false | false | true | false |
+| `export` `view_capture` `params_preset_save` `file_rename` `file_delete` `library_remove` | false | true | true | false |
+| `file_write` | false | true | false | false |
+| `library_install` | false | true | false | true |
+| `library_registry_add` `docs_update` | false | false | false | true |
+
 ## Project and session
 
 ### `version`

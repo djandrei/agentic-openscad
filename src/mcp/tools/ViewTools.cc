@@ -63,7 +63,8 @@ void registerViewTools(ToolRegistry& tools, SessionManager& sessions)
     json{{"type", "object"},
          {"properties", json{{"project", projectArgSchema()}}},
          {"additionalProperties", false}},
-    [&sessions](const json& args) { return ToolResult::data(sessions.resolve(args).cameraGet()); }});
+    [&sessions](const json& args) { return ToolResult::data(sessions.resolve(args).cameraGet()); },
+    hints::kReads});
 
   json cameraSetProperties = cameraSpecProperties();
   cameraSetProperties["project"] = projectArgSchema();
@@ -78,7 +79,8 @@ void registerViewTools(ToolRegistry& tools, SessionManager& sessions)
       json spec = args;
       spec.erase("project");
       return ToolResult::data(session.cameraSet(spec));
-    }});
+    },
+    hints::kChangesState});
 
   json optionProperties = viewOptionProperties();
   optionProperties["project"] = projectArgSchema();
@@ -94,7 +96,8 @@ void registerViewTools(ToolRegistry& tools, SessionManager& sessions)
       spec.erase("project");
       if (spec.empty()) return ToolResult::data(session.viewOptionsGet());
       return ToolResult::data(session.viewOptionsSet(spec));
-    }});
+    },
+    hints::kChangesState});
 
   json captureProperties = viewOptionProperties();
   captureProperties.erase("mode");
@@ -170,7 +173,8 @@ void registerViewTools(ToolRegistry& tools, SessionManager& sessions)
       }
       result.structuredContent = json{{"views", views}};
       return result;
-    }});
+    },
+    hints::kReplacesFiles});
 
   tools.add(ToolDef{
     "geometry_info",
@@ -179,7 +183,8 @@ void registerViewTools(ToolRegistry& tools, SessionManager& sessions)
     json{{"type", "object"},
          {"properties", json{{"project", projectArgSchema()}}},
          {"additionalProperties", false}},
-    [&sessions](const json& args) { return ToolResult::data(sessions.resolve(args).geometryInfo()); }});
+    [&sessions](const json& args) { return ToolResult::data(sessions.resolve(args).geometryInfo()); },
+    hints::kReads});
 
   tools.add(ToolDef{
     "export",
@@ -203,7 +208,8 @@ void registerViewTools(ToolRegistry& tools, SessionManager& sessions)
       return ToolResult::data(session.exportGeometry(args["format"].get<std::string>(),
                                                      args["path"].get<std::string>(),
                                                      args.value("options", json::object())));
-    }});
+    },
+    hints::kReplacesFiles});
 }
 
 }  // namespace mcp

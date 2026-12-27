@@ -137,6 +137,10 @@ def run_scenario(client, project_dir, expect_mode=None):
 
     tools = client.request("tools/list")["result"]["tools"]
     names = {t["name"] for t in tools}
+    hints = {t["name"]: t.get("annotations", {}) for t in tools}
+    s.check(all(len(h) == 4 for h in hints.values()), "every tool states its four hints")
+    s.check(hints["file_read"].get("readOnlyHint") is True, "file_read is marked read-only")
+    s.check(hints["file_delete"].get("destructiveHint") is True, "file_delete is marked destructive")
     for required in ["project_open", "file_write", "file_read", "file_list", "status"]:
         s.check(required in names, f"tool {required} listed")
 

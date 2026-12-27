@@ -49,6 +49,14 @@ json ToolResult::toJson() const
   return j;
 }
 
+json ToolHints::toJson() const
+{
+  return json{{"readOnlyHint", readOnly},
+              {"destructiveHint", destructive},
+              {"idempotentHint", idempotent},
+              {"openWorldHint", openWorld}};
+}
+
 void ToolRegistry::add(ToolDef def)
 {
   for (auto& existing : tools_) {
@@ -79,8 +87,10 @@ json ToolRegistry::listJson() const
 {
   json list = json::array();
   for (const auto& tool : tools_) {
-    list.push_back(
-      json{{"name", tool.name}, {"description", tool.description}, {"inputSchema", tool.inputSchema}});
+    json entry{
+      {"name", tool.name}, {"description", tool.description}, {"inputSchema", tool.inputSchema}};
+    if (tool.hints) entry["annotations"] = tool.hints->toJson();
+    list.push_back(entry);
   }
   return list;
 }

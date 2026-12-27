@@ -25,7 +25,8 @@ void registerLibraryTools(ToolRegistry& tools, SessionManager& sessions)
       auto& session = sessions.resolve(args);
       return ToolResult::data(
         library::LibraryManager(session.project()).catalog(args.value("query", "")));
-    }});
+    },
+    hints::kReadsNetwork});
 
   tools.add(ToolDef{"library_installed",
                     "List the libraries installed in the project's libraries folder.",
@@ -35,7 +36,8 @@ void registerLibraryTools(ToolRegistry& tools, SessionManager& sessions)
                     [&sessions](const json& args) {
                       auto& session = sessions.resolve(args);
                       return ToolResult::data(library::LibraryManager(session.project()).installed());
-                    }});
+                    },
+                    hints::kReads});
 
   tools.add(ToolDef{
     "library_install",
@@ -59,7 +61,8 @@ void registerLibraryTools(ToolRegistry& tools, SessionManager& sessions)
           .install(args["library"].get<std::string>(), args.value("ref", ""), args.value("dirName", ""));
       session.librariesChanged();
       return ToolResult::data(result);
-    }});
+    },
+    hints::kInstalls});
 
   tools.add(ToolDef{
     "library_remove", "Remove an installed library folder and forget it in the project config.",
@@ -73,7 +76,8 @@ void registerLibraryTools(ToolRegistry& tools, SessionManager& sessions)
         library::LibraryManager(session.project()).remove(args["name"].get<std::string>());
       session.librariesChanged();
       return ToolResult::data(result);
-    }});
+    },
+    hints::kReplacesFiles});
 
   tools.add(ToolDef{
     "library_files",
@@ -92,7 +96,8 @@ void registerLibraryTools(ToolRegistry& tools, SessionManager& sessions)
       return ToolResult::data(library::LibraryManager(session.project())
                                 .files(args["name"].get<std::string>(), args.value("filter", ""),
                                        args.value("describe", false)));
-    }});
+    },
+    hints::kReads});
 
   tools.add(ToolDef{"library_registry_list", "List the library registries the project consults.",
                     json{{"type", "object"},
@@ -101,7 +106,8 @@ void registerLibraryTools(ToolRegistry& tools, SessionManager& sessions)
                     [&sessions](const json& args) {
                       auto& session = sessions.resolve(args);
                       return ToolResult::data(library::LibraryManager(session.project()).registries());
-                    }});
+                    },
+                    hints::kReads});
 
   tools.add(ToolDef{
     "library_registry_add",
@@ -116,7 +122,8 @@ void registerLibraryTools(ToolRegistry& tools, SessionManager& sessions)
       auto& session = sessions.resolve(args);
       return ToolResult::data(
         library::LibraryManager(session.project()).addRegistry(args["location"].get<std::string>()));
-    }});
+    },
+    hints::kDownloads});
 }
 
 }  // namespace mcp

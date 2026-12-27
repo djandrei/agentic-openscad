@@ -98,7 +98,8 @@ void registerDocsTools(ToolRegistry& tools, SessionManager& sessions)
       return ToolResult::data(
         docs::Docs::instance().search(args["query"].get<std::string>(), args.value("scope", "all"),
                                       args.value("limit", 8), session ? &session->project() : nullptr));
-    }});
+    },
+    hints::kReads});
 
   tools.add(ToolDef{
     "docs_page",
@@ -128,7 +129,8 @@ void registerDocsTools(ToolRegistry& tools, SessionManager& sessions)
       if (!text)
         throw ToolError("unknown documentation page: " + id + " (see docs_page 'manual' for the list)");
       return ToolResult::data(pageResult(id, *text, maxChars));
-    }});
+    },
+    hints::kReads});
 
   tools.add(ToolDef{
     "docs_builtin",
@@ -147,12 +149,13 @@ void registerDocsTools(ToolRegistry& tools, SessionManager& sessions)
       json manualHits = docs.search(name, "manual", 3, nullptr)["hits"];
       entry["manual"] = manualHits;
       return ToolResult::data(entry);
-    }});
+    },
+    hints::kReads});
 
-  tools.add(
-    ToolDef{"docs_status", "Report what documentation is available locally and where it is cached.",
-            json{{"type", "object"}, {"properties", json::object()}, {"additionalProperties", false}},
-            [](const json&) { return ToolResult::data(docs::Docs::instance().status()); }});
+  tools.add(ToolDef{
+    "docs_status", "Report what documentation is available locally and where it is cached.",
+    json{{"type", "object"}, {"properties", json::object()}, {"additionalProperties", false}},
+    [](const json&) { return ToolResult::data(docs::Docs::instance().status()); }, hints::kReads});
 
   tools.add(ToolDef{
     "docs_update",
@@ -164,7 +167,8 @@ void registerDocsTools(ToolRegistry& tools, SessionManager& sessions)
          {"additionalProperties", false}},
     [](const json& args) {
       return ToolResult::data(docs::Docs::instance().update(args.value("force", false)));
-    }});
+    },
+    hints::kDownloads});
 }
 
 void registerDocsResources(ResourceRegistry& resources, PromptRegistry& prompts,
