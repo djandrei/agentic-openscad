@@ -93,10 +93,11 @@ public:
                                         const nlohmann::json& options);
 
   // Customizer parameters of a file: description with current values,
-  // setting values / selecting a preset / resetting, and presets.
+  // setting values / selecting a preset / resetting, and presets. paramsSet
+  // describes only the parameters it was given or changed unless `full`.
   virtual nlohmann::json paramsGet(const std::string& file);
   virtual nlohmann::json paramsSet(const std::string& file, const nlohmann::json& values,
-                                   const std::string& preset, bool reset);
+                                   const std::string& preset, bool reset, bool full);
   virtual nlohmann::json presetsList(const std::string& file);
   virtual nlohmann::json presetSave(const std::string& file, const std::string& name);
 

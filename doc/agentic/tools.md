@@ -233,11 +233,12 @@ List the customizer parameters a file declares (top-level assignments with their
 
 ### `params_set`
 
-Set customizer parameter values for a file (numbers, booleans, strings or vectors by parameter name), select a saved preset, or reset to the design defaults. The values apply to the next preview/render; in GUI mode the Customizer panel shows them. Returns params_get.
+Set customizer parameter values for a file (numbers, booleans, strings or vectors by parameter name), select a saved preset, or reset to the design defaults. The values apply to the next preview/render; in GUI mode the Customizer panel shows them. Returns the params_get reply with only the parameters that were given or whose value changed; full: true lists them all.
 
 | argument | type | description |
 |---|---|---|
 | `file` | string | File relative to the project root; defaults to the project's main file. |
+| `full` | boolean | List every parameter in the reply. Default false. |
 | `preset` | string | Preset to load before applying values. |
 | `reset` | boolean | Drop all overrides first. |
 | `values` | object | Parameter name to value. |

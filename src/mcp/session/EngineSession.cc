@@ -261,24 +261,32 @@ std::filesystem::path EngineSession::resolveFile(const std::string& file) const
 nlohmann::json EngineSession::paramsGet(const std::string& file)
 {
   const auto path = resolveFile(file);
-  const auto relative = project().relative(path);
   const EngineResult parsed = CompileEngine::run(path, CompileMode::Check, 30);
   if (!parsed.sourceFile) throw ToolError("the file does not parse; fix the syntax errors first");
+  return describeParameters(path, parsed.sourceFile.get());
+}
+
+nlohmann::json EngineSession::describeParameters(const std::filesystem::path& path,
+                                                 const SourceFile *sourceFile) const
+{
+  const auto relative = project().relative(path);
   const auto values = parameterValues_.find(relative);
   return nlohmann::json{
     {"file", relative},
-    {"parameters", param::describe(parsed.sourceFile.get(),
-                                   values == parameterValues_.end() ? nullptr : &values->second)},
+    {"parameters",
+     param::describe(sourceFile, values == parameterValues_.end() ? nullptr : &values->second)},
     {"overrides",
      values == parameterValues_.end() ? nlohmann::json::object() : param::toJson(values->second)},
     {"presets", param::presetNames(path)}};
 }
 
 nlohmann::json EngineSession::paramsSet(const std::string& file, const nlohmann::json& values,
-                                        const std::string& preset, bool reset)
+                                        const std::string& preset, bool reset, bool full)
 {
   const auto path = resolveFile(file);
   const auto relative = project().relative(path);
+  const auto existing = parameterValues_.find(relative);
+  const ParameterSet before = existing == parameterValues_.end() ? ParameterSet() : existing->second;
   if (reset) parameterValues_.erase(relative);
   if (!preset.empty()) {
     bool found = false;
@@ -295,7 +303,23 @@ nlohmann::json EngineSession::paramsSet(const std::string& file, const nlohmann:
     for (const auto& [name, value] : param::fromJson(values)) current[name] = value;
   }
   if (observer_) observer_->paramsChanged(*this, relative);
-  return paramsGet(file);
+
+  const EngineResult parsed = CompileEngine::run(path, CompileMode::Check, 30);
+  if (!parsed.sourceFile) throw ToolError("the file does not parse; fix the syntax errors first");
+  nlohmann::json reply = describeParameters(path, parsed.sourceFile.get());
+  if (full) return reply;
+  // Both descriptions list the file's parameters in the same order.
+  const nlohmann::json previous = param::describe(parsed.sourceFile.get(), &before);
+  nlohmann::json listed = nlohmann::json::array();
+  for (size_t i = 0; i < previous.size(); ++i) {
+    const auto& parameter = reply["parameters"][i];
+    if (values.contains(parameter["name"].get<std::string>()) ||
+        parameter["value"] != previous[i]["value"]) {
+      listed.push_back(parameter);
+    }
+  }
+  reply["parameters"] = listed;
+  return reply;
 }
 
 nlohmann::json EngineSession::parameterSummary() const

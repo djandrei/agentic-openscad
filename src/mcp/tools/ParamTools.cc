@@ -43,7 +43,9 @@ void registerParamTools(ToolRegistry& tools, SessionManager& sessions)
     "params_set",
     "Set customizer parameter values for a file (numbers, booleans, strings or vectors by "
     "parameter name), select a saved preset, or reset to the design defaults. The values apply to "
-    "the next preview/render; in GUI mode the Customizer panel shows them. Returns params_get.",
+    "the next preview/render; in GUI mode the Customizer panel shows them. Returns the params_get "
+    "reply with only the parameters that were given or whose value changed; full: true lists them "
+    "all.",
     json{{"type", "object"},
          {"properties",
           json{{"project", projectArgSchema()},
@@ -51,13 +53,15 @@ void registerParamTools(ToolRegistry& tools, SessionManager& sessions)
                {"values", json{{"type", "object"}, {"description", "Parameter name to value."}}},
                {"preset",
                 json{{"type", "string"}, {"description", "Preset to load before applying values."}}},
-               {"reset", json{{"type", "boolean"}, {"description", "Drop all overrides first."}}}}},
+               {"reset", json{{"type", "boolean"}, {"description", "Drop all overrides first."}}},
+               {"full", json{{"type", "boolean"},
+                             {"description", "List every parameter in the reply. Default false."}}}}},
          {"additionalProperties", false}},
     [&sessions](const json& args) {
       auto& session = sessions.resolve(args);
-      return ToolResult::data(
-        session.paramsSet(fileOf(args, session), args.value("values", json::object()),
-                          args.value("preset", std::string()), args.value("reset", false)));
+      return ToolResult::data(session.paramsSet(
+        fileOf(args, session), args.value("values", json::object()), args.value("preset", std::string()),
+        args.value("reset", false), args.value("full", false)));
     }});
 
   tools.add(ToolDef{"params_presets_list",

@@ -51,7 +51,7 @@ nlohmann::json ProjectSession::paramsGet(const std::string&)
 }
 
 nlohmann::json ProjectSession::paramsSet(const std::string&, const nlohmann::json&, const std::string&,
-                                         bool)
+                                         bool, bool)
 {
   throw ToolError("this session has no customizer");
 }

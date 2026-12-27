@@ -51,7 +51,7 @@ public:
                                 const nlohmann::json& options) override;
   nlohmann::json paramsGet(const std::string& file) override;
   nlohmann::json paramsSet(const std::string& file, const nlohmann::json& values,
-                           const std::string& preset, bool reset) override;
+                           const std::string& preset, bool reset, bool full) override;
   nlohmann::json presetsList(const std::string& file) override;
   nlohmann::json presetSave(const std::string& file, const std::string& name) override;
 
@@ -75,6 +75,9 @@ private:
   // that the view is fitted again when the model changes.
   Camera effectiveCamera() const;
   std::filesystem::path resolveFile(const std::string& file) const;
+  // The params_get reply for a parsed file.
+  nlohmann::json describeParameters(const std::filesystem::path& path,
+                                    const SourceFile *sourceFile) const;
 
   SessionObserver *observer_ = nullptr;
   bool paused_ = false;

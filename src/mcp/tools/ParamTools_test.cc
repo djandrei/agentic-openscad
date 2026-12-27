@@ -135,6 +135,40 @@ TEST_CASE("params_get describes customizer parameters", "[mcp][params]")
   REQUIRE(description["presets"].empty());
 }
 
+TEST_CASE("params_set returns only the parameters it set or changed", "[mcp][params]")
+{
+  Fixture f;
+  const auto names = [](const json& reply) {
+    json list = json::array();
+    for (const auto& parameter : reply["parameters"]) list.push_back(parameter["name"]);
+    return list;
+  };
+
+  json one = f.ok("params_set", json{{"values", json{{"size", 30}}}});
+  REQUIRE(names(one) == json::array({"size"}));
+  // The entry, and the rest of the reply, are those of params_get.
+  json all = f.ok("params_get");
+  REQUIRE(all["parameters"].size() > 1);
+  REQUIRE(one["parameters"][0] == Fixture::param(all, "size"));
+  for (const char *key : {"file", "overrides", "presets"}) REQUIRE(one[key] == all[key]);
+
+  // A parameter that was named is listed even when its value stays the same.
+  REQUIRE(names(f.ok("params_set", json{{"values", json{{"size", 30}}}})) == json::array({"size"}));
+  REQUIRE(names(f.ok("params_set")).empty());
+
+  json full = f.ok("params_set", json{{"values", json{{"size", 31}}}, {"full", true}});
+  REQUIRE(full == f.ok("params_get"));
+
+  // Presets and resets list what they changed.
+  f.ok("params_preset_save", json{{"name", "p"}});
+  REQUIRE(names(f.ok("params_set", json{{"reset", true}})) == json::array({"size"}));
+  REQUIRE(names(f.ok("params_set", json{{"preset", "p"}})) == json::array({"size"}));
+  json mixed = f.ok("params_set", json{{"reset", true}, {"values", json{{"rounded", true}}}});
+  REQUIRE(mixed["parameters"].size() == 2);
+  REQUIRE(Fixture::param(mixed, "size")["value"] == 10);
+  REQUIRE(Fixture::param(mixed, "rounded")["value"] == true);
+}
+
 TEST_CASE("params_set changes the evaluated model", "[mcp][params]")
 {
   Fixture f;
