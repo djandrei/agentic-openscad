@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "mcp/engine/Base64.h"
 #include "mcp/engine/ViewEngine.h"
 #include "mcp/tools/CoreTools.h"
 
@@ -119,6 +120,11 @@ void registerViewTools(ToolRegistry& tools, SessionManager& sessions)
                   {"description", "What to draw; default is the current view mode."}}},
     {"keep",
      json{{"type", "boolean"}, {"description", "Keep the last captured view's camera afterwards."}}},
+    {"path", json{{"type", "string"},
+                  {"minLength", 1},
+                  {"description",
+                   "Also save the image to this .png file, relative to the project root. An existing "
+                   "file is replaced. Needs exactly one view."}}},
     {"timeoutSeconds", json{{"type", "number"}, {"minimum", 1}, {"maximum", 3600}}}};
   for (const auto& [key, value] : captureProperties.items()) properties[key] = value;
   tools.add(ToolDef{
@@ -140,6 +146,7 @@ void registerViewTools(ToolRegistry& tools, SessionManager& sessions)
       request.height = args.value("height", 600);
       request.mode = args.value("mode", std::string());
       request.keep = args.value("keep", false);
+      request.path = args.value("path", std::string());
       request.timeoutSeconds = args.value("timeoutSeconds", 120.0);
       request.options = json::object();
       for (const char *key : {"edges", "axes", "crosshairs", "scales", "colorScheme"}) {
@@ -152,12 +159,14 @@ void registerViewTools(ToolRegistry& tools, SessionManager& sessions)
         result.content.push_back(textContent("view '" + image.name + "' (" +
                                              std::to_string(image.width) + "x" +
                                              std::to_string(image.height) + ")"));
-        result.content.push_back(imageContent(image.pngBase64, "image/png"));
-        views.push_back(json{{"name", image.name},
-                             {"width", image.width},
-                             {"height", image.height},
-                             {"camera", image.camera},
-                             {"bytes", image.pngBase64.size() / 4 * 3}});
+        result.content.push_back(imageContent(base64Encode(image.png), "image/png"));
+        json view{{"name", image.name},
+                  {"width", image.width},
+                  {"height", image.height},
+                  {"camera", image.camera},
+                  {"bytes", image.png.size()}};
+        if (!image.path.empty()) view["path"] = image.path;
+        views.push_back(view);
       }
       result.structuredContent = json{{"views", views}};
       return result;

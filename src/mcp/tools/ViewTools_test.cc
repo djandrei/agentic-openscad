@@ -7,12 +7,14 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <thread>
 
 #include "core/Builtins.h"
 #include "core/parsersettings.h"
+#include "mcp/engine/Base64.h"
 #include "mcp/session/EngineSession.h"
 #include "mcp/protocol/Registry.h"
 #include "mcp/protocol/Server.h"
@@ -387,6 +389,75 @@ TEST_CASE("view_capture returns PNG images when offscreen GL is available", "[mc
   json preview = f.call("view_capture", json{{"views", json::array({"front"})}, {"mode", "preview"}});
   REQUIRE(preview["isError"] == false);
   REQUIRE(preview["structuredContent"]["views"][0]["camera"]["vpr"] == json::array({90, 0, 0}));
+}
+
+TEST_CASE("view_capture saves its image to a project file", "[mcp][view]")
+{
+  Fixture f;
+  f.renderCube(10);
+  const json args{{"path", "shots/iso.png"}, {"views", json::array({"iso"})}, {"mode", "render"}};
+  json result = f.call("view_capture", args);
+  if (result["isError"] == true) {
+    SKIP("view_capture unavailable here: " + result["content"][0]["text"].get<std::string>());
+  }
+  REQUIRE(result["structuredContent"]["views"][0]["path"] == "shots/iso.png");
+  const auto saved = [&f] {
+    std::ifstream in(f.tmp.path / "shots" / "iso.png", std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  // The image is still returned, and the file holds the same one.
+  REQUIRE(result["content"][1]["type"] == "image");
+  REQUIRE(result["content"][1]["data"] == mcp::base64Encode(saved()));
+  REQUIRE(result["structuredContent"]["views"][0]["bytes"] == saved().size());
+
+  // An existing image is replaced, and no temporary file is left.
+  const std::string first = saved();
+  f.renderCube(30);
+  f.ok("camera_set", json{{"vpt", {0, 0, 0}}, {"vpd", 200}});
+  f.ok("view_capture", json{{"path", "shots/iso.png"}, {"mode", "render"}});
+  REQUIRE(saved() != first);
+  size_t entries = 0;
+  for ([[maybe_unused]] const auto& entry : std::filesystem::directory_iterator(f.tmp.path / "shots")) {
+    ++entries;
+  }
+  REQUIRE(entries == 1);
+
+  json plain = f.ok("view_capture", json{{"mode", "render"}});
+  REQUIRE_FALSE(plain["views"][0].contains("path"));
+}
+
+TEST_CASE("view_capture rejects a bad path before drawing", "[mcp][view]")
+{
+  namespace fs = std::filesystem;
+  Fixture f;
+  mcp::testing::TempDir outside;
+  // The model does not compile, so an error about the path shows that the
+  // path was checked before the model.
+  const std::string source = "cube(;\n";
+  f.call("file_write", json{{"path", "main.scad"}, {"content", source}});
+  fs::create_symlink(outside.path, f.tmp.path / "link");
+  fs::create_symlink(f.tmp.path / "main.scad", f.tmp.path / "alias.png");
+
+  const auto errorOf = [&f](const json& args) {
+    json result = f.call("view_capture", args);
+    INFO(result.dump());
+    REQUIRE(result["isError"] == true);
+    return result["content"][0]["text"].get<std::string>();
+  };
+  using Catch::Matchers::ContainsSubstring;
+  REQUIRE_THAT(errorOf(json{{"path", "../x.png"}}), ContainsSubstring("outside the project"));
+  REQUIRE_THAT(errorOf(json{{"path", (outside.path / "x.png").string()}}),
+               ContainsSubstring("outside the project"));
+  REQUIRE_THAT(errorOf(json{{"path", "link/x.png"}}), ContainsSubstring("outside the project"));
+  REQUIRE_THAT(errorOf(json{{"path", "main.scad"}}), ContainsSubstring(".png"));
+  // A link named like an image that leads to another kind of file.
+  REQUIRE_THAT(errorOf(json{{"path", "alias.png"}}), ContainsSubstring(".png"));
+  REQUIRE_THAT(errorOf(json{{"path", "x.png"}, {"views", json::array({"top", "front"})}}),
+               ContainsSubstring("one view"));
+
+  REQUIRE(fs::is_empty(outside.path));
+  REQUIRE_FALSE(fs::exists(f.tmp.path / "x.png"));
+  REQUIRE(f.ok("file_read", json{{"path", "main.scad"}})["content"] == source);
 }
 
 #if defined(ENABLE_GLX) && !defined(__APPLE__)

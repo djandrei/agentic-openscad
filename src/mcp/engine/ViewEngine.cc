@@ -21,7 +21,6 @@
 #include "glview/CsgInfo.h"
 #include "glview/OffscreenView.h"
 #include "glview/RenderSettings.h"
-#include "mcp/engine/Base64.h"
 #include "mcp/engine/CompileEngine.h"
 #include "mcp/protocol/Registry.h"
 #include "mcp/transport/HttpTransport.h"
@@ -166,7 +165,7 @@ CaptureImage finishCapture(const std::string& png, const Camera& camera, unsigne
   }
   CaptureImage image;
   image.name = name;
-  image.pngBase64 = base64Encode(png);
+  image.png = png;
   image.width = width;
   image.height = height;
   image.camera = cameraToJson(camera);
@@ -406,7 +405,7 @@ json exportGeometry(const std::shared_ptr<const Geometry>& geometry, const std::
     const auto image = captureGeometry(geometry, camera, viewOptions, colorScheme,
                                        camera.pixel_width ? camera.pixel_width : 800,
                                        camera.pixel_height ? camera.pixel_height : 600, "export");
-    // The capture is base64; re-render straight to the file instead.
+    // Drawn again straight to the file.
     const ColorSchemeScope scope(colorScheme);
     writeThenRename(target, [&](const fs::path& temp) {
       std::ofstream out(temp, std::ios::binary | std::ios::trunc);

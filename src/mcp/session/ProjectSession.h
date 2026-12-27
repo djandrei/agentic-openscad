@@ -40,6 +40,7 @@ struct CaptureRequest {
   std::string mode;        // "", "preview", "render" or "thrownTogether"
   nlohmann::json options;  // view option overrides for this capture
   bool keep = false;       // keep the last view's camera afterwards
+  std::string path;        // project file (.png) to save the image of a single view to, or empty
   double timeoutSeconds = 120;
 };
 

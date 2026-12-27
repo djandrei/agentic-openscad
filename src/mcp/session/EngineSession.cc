@@ -173,12 +173,29 @@ nlohmann::json EngineSession::viewOptionsSet(const nlohmann::json& spec)
   return viewOptionsGet();
 }
 
+std::filesystem::path EngineSession::resolveCaptureTarget(const CaptureRequest& request) const
+{
+  if (request.views.size() != 1) throw ToolError("path needs exactly one view");
+  std::filesystem::path target;
+  try {
+    target = project().resolve(request.path);
+  } catch (const std::invalid_argument& e) {
+    throw ToolError(e.what());
+  }
+  // Checked after links are resolved, so that a link named like an image does
+  // not lead to another kind of file.
+  if (target.extension() != ".png") throw ToolError("path must be a .png file: " + request.path);
+  return target;
+}
+
 std::vector<view::CaptureImage> EngineSession::capture(const CaptureRequest& request)
 {
   const std::string mode = request.mode.empty() ? mode_ : request.mode;
   if (mode != "preview" && mode != "render" && mode != "thrownTogether") {
     throw ToolError("mode must be preview, render or thrownTogether");
   }
+  std::filesystem::path target;
+  if (!request.path.empty()) target = resolveCaptureTarget(request);
   ViewOptions options = viewOptions_;
   std::string colorScheme = colorScheme_;
   view::applyViewOptionSpec(options, colorScheme, request.options);
@@ -213,6 +230,11 @@ std::vector<view::CaptureImage> EngineSession::capture(const CaptureRequest& req
         view::capturePreview(tree, camera, options, colorScheme, request.width, request.height, name));
     }
     lastCamera = camera;
+  }
+  if (!target.empty()) {
+    FileStore::writeAtomically(target, images.front().png);
+    images.front().path = project().relative(target);
+    if (observer_) observer_->fileExported(*this, images.front().path);
   }
   if (request.keep) {
     camera_ = lastCamera;

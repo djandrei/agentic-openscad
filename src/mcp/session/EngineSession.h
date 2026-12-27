@@ -75,6 +75,9 @@ private:
   // that the view is fitted again when the model changes.
   Camera effectiveCamera() const;
   std::filesystem::path resolveFile(const std::string& file) const;
+  // The file a capture is saved to; throws ToolError unless it is a .png file
+  // inside the project.
+  std::filesystem::path resolveCaptureTarget(const CaptureRequest& request) const;
   // The params_get reply for a parsed file.
   nlohmann::json describeParameters(const std::filesystem::path& path,
                                     const SourceFile *sourceFile) const;

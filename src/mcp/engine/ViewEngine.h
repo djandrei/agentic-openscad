@@ -19,10 +19,11 @@ namespace mcp::view {
 
 struct CaptureImage {
   std::string name;
-  std::string pngBase64;
+  std::string png;
   unsigned width = 0;
   unsigned height = 0;
   nlohmann::json camera;
+  std::string path;  // project file it was saved to, or empty
 };
 
 // Named camera orientations (vpr-style rotations in degrees, as the GUI's

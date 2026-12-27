@@ -201,6 +201,7 @@ Capture PNG images of the model from one or more views and return them as image 
 | `height` | integer | Default 600. |
 | `keep` | boolean | Keep the last captured view's camera afterwards. |
 | `mode` | string (preview, render, thrownTogether) | What to draw; default is the current view mode. |
+| `path` | string | Also save the image to this .png file, relative to the project root. An existing file is replaced. Needs exactly one view. |
 | `scales` | boolean | Scale markers on the axes. |
 | `timeoutSeconds` | number |  |
 | `views` | array | Views to capture: "current", a preset name (top, bottom, left, right, front, back, diagonal/iso), or a camera spec object (optionally with a name). Default ["current"]. |

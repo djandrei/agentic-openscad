@@ -151,6 +151,26 @@ TEST_CASE("EngineSession reports file, compile, view and parameter events", "[mc
             "viewOptions", "params:main.scad", "renamed:main.scad>part.scad", "removed:part.scad"});
 }
 
+TEST_CASE("EngineSession reports a saved capture as an exported file", "[mcp][session][observer]")
+{
+  Fixture f;
+  f.call("project_open", json{{"path", f.tmp.path.string()}});
+  f.call("file_write", json{{"path", "main.scad"}, {"content", "cube(5);\n"}});
+  f.call("render");
+  f.observer.events.clear();
+  auto response = f.server.handleMessage(
+    json{{"jsonrpc", "2.0"},
+         {"id", 1},
+         {"method", "tools/call"},
+         {"params", json{{"name", "view_capture"}, {"arguments", json{{"path", "shot.png"}}}}}});
+  REQUIRE(response->contains("result"));
+  const json result = (*response)["result"];
+  if (result["isError"] == true) {
+    SKIP("view_capture unavailable here: " + result["content"][0]["text"].get<std::string>());
+  }
+  REQUIRE(f.observer.events == std::vector<std::string>{"exported:shot.png"});
+}
+
 TEST_CASE("EngineSession reports library changes and pause state", "[mcp][session][observer]")
 {
   Fixture f;
