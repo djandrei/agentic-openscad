@@ -57,7 +57,8 @@ and versioned (content hash) so the agent can detect concurrent changes.
 **Feedback.** `check`, `preview` and `render` return the structured messages
 of that run (severity, text, file, line, column), counts, timing and, for
 renders, a geometry summary. `view_capture` returns PNG images from named
-views, always rendered offscreen from the agent's camera; `geometry_info`
+views, always rendered offscreen from the agent's camera, and can save one
+to a project file; `geometry_info`
 reports bounding box, facets, manifoldness, volume and surface area.
 
 **Documentation.** Builtin signatures and semantics are built in. The

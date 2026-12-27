@@ -11,6 +11,7 @@ Examples:
 """
 
 import argparse
+import base64
 import json
 import os
 import subprocess
@@ -203,9 +204,12 @@ def run_scenario(client, project_dir, expect_mode=None):
     info = s.tool_ok("geometry_info", project=project)
     s.check(abs(info.get("volume", 0) - 8000) < 1e-6, "geometry_info volume is 8000")
     s.check(abs(info.get("surfaceArea", 0) - 2400) < 1e-6, "geometry_info surface area is 2400")
+    s.check(info.get("manifold") is True, "geometry_info reports the cube as manifold")
 
     camera = s.tool_ok("camera_set", project=project, preset="diagonal")
     s.check(camera.get("vpr") == [55, 0, 25], "camera_set diagonal reports vpr [55, 0, 25]")
+    s.check(camera.get("vpt") == [10, 10, 10] and camera.get("vpd") != 140,
+            "camera_set diagonal reports the camera fitted to the cube")
     s.check(s.tool_ok("camera_get", project=project).get("vpr") == [55, 0, 25], "camera_get agrees")
     options = s.tool_ok("view_options", project=project, edges=True)
     s.check(options.get("edges") is True, "view_options enables edges")
@@ -218,6 +222,22 @@ def run_scenario(client, project_dir, expect_mode=None):
     s.check(not result.get("isError") and len(images) == 2 and all(i["data"].startswith("iVBOR") for i in images),
             "view_capture returns two PNG images" +
             ("" if not result.get("isError") else ": " + result["content"][0]["text"]))
+
+    response = client.request("tools/call", {"name": "view_capture",
+                                              "arguments": {"project": project, "path": "out/view.png",
+                                                            "width": 320, "height": 240, "mode": "render"}})
+    result = response.get("result", {})
+    images = [c["data"] for c in result.get("content", []) if c.get("type") == "image"]
+    view_path = os.path.join(project, "out", "view.png")
+    saved = b""
+    if os.path.exists(view_path):
+        with open(view_path, "rb") as f:
+            saved = f.read()
+    s.check(len(images) == 1 and base64.b64decode(images[0]) == saved,
+            "view_capture saves the returned image to out/view.png")
+    response = client.request("tools/call", {"name": "view_capture",
+                                              "arguments": {"project": project, "path": "../view.png"}})
+    s.check(response.get("result", {}).get("isError") is True, "view_capture rejects a path outside the project")
 
     exported = s.tool_ok("export", project=project, format="binstl", path="out/cube.stl")
     s.check(exported.get("bytes", 0) > 84 and os.path.exists(os.path.join(project, "out", "cube.stl")),
@@ -232,6 +252,10 @@ def run_scenario(client, project_dir, expect_mode=None):
     changed = s.tool_ok("params_set", project=project, values={"size": 35})
     s.check(next((p["value"] for p in changed.get("parameters", []) if p["name"] == "size"), None) == 35,
             "params_set reports the new value")
+    s.check([p["name"] for p in changed.get("parameters", [])] == ["size"],
+            "params_set lists only the parameter that was set")
+    full = s.tool_ok("params_set", project=project, values={"size": 35}, full=True)
+    s.check(full == s.tool_ok("params_get", project=project), "params_set with full returns params_get")
     rendered = s.tool_ok("render", project=project)
     s.check(rendered.get("geometry", {}).get("boundingBox", {}).get("max") == [35, 35, 35],
             "render uses the customizer value")
