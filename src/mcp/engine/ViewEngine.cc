@@ -10,6 +10,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/Tree.h"
@@ -236,6 +237,31 @@ MeshMetrics polySetMetrics(const PolySet& ps)
   return m;
 }
 
+// True when the faces close up: every edge is used as often in one direction
+// as in the other. Vertices at the same position count as one. The mesh is
+// judged as it is; PolySet::isManifold() only says "unknown", and converting
+// to a ManifoldGeometry would repair a broken mesh first.
+bool isClosedMesh(const PolySet& ps)
+{
+  std::map<std::array<double, 3>, int> positions;
+  std::vector<int> ids;
+  ids.reserve(ps.vertices.size());
+  for (const auto& v : ps.vertices) {
+    ids.push_back(positions.try_emplace({v.x(), v.y(), v.z()}, positions.size()).first->second);
+  }
+  std::map<std::pair<int, int>, int> balance;
+  for (const auto& face : ps.indices) {
+    for (size_t i = 0; i < face.size(); ++i) {
+      const int from = ids[face[i]];
+      const int to = ids[face[(i + 1) % face.size()]];
+      if (from < to) ++balance[{from, to}];
+      if (from > to) --balance[{to, from}];
+    }
+  }
+  return !balance.empty() &&
+         std::all_of(balance.begin(), balance.end(), [](const auto& edge) { return edge.second == 0; });
+}
+
 json singleGeometryInfo(const std::shared_ptr<const Geometry>& geometry)
 {
   json info = CompileEngine::geometrySummary(geometry.get());
@@ -273,6 +299,7 @@ json singleGeometryInfo(const std::shared_ptr<const Geometry>& geometry)
 #endif
   if (auto ps = std::dynamic_pointer_cast<const PolySet>(geometry)) {
     info["backend"] = "polyset";
+    info["manifold"] = isClosedMesh(*ps);
     info["vertices"] = ps->vertices.size();
     info["convex"] = ps->isConvex();
     info["triangular"] = ps->isTriangular();

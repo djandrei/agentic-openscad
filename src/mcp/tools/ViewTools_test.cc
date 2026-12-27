@@ -246,11 +246,12 @@ TEST_CASE("geometry_info reports volume, area and bounding box", "[mcp][view]")
   REQUIRE(info["surfaceArea"].get<double>() == Catch::Approx(2400.0));
   REQUIRE(info["boundingBox"]["max"] == json::array({20, 20, 20}));
   REQUIRE(info["facets"].get<int>() >= 6);
-  if (info.contains("manifold")) REQUIRE(info["manifold"] == true);
+  REQUIRE(info["manifold"] == true);
 
   f.call("file_write", json{{"path", "main.scad"}, {"content", "square(10);\n"}});
   f.ok("render");
   json flat = f.ok("geometry_info");
+  REQUIRE_FALSE(flat.contains("manifold"));
   REQUIRE(flat["dimension"] == 2);
   REQUIRE(flat["area"].get<double>() == Catch::Approx(100.0));
   REQUIRE(flat["contours"] == 1);
@@ -307,6 +308,53 @@ TEST_CASE("export replaces the target in one step and keeps it on failure", "[mc
   size_t entries = 0;
   for ([[maybe_unused]] const auto& entry : fs::directory_iterator(out)) ++entries;
   REQUIRE(entries == 2);  // cube.stl and taken/
+}
+
+TEST_CASE("geometry_info reports manifoldness of plain meshes", "[mcp][view]")
+{
+  Fixture f;
+  // A tetrahedron as polyhedron() source; `faces` lists its triangles.
+  const auto infoOf = [&f](const std::string& points, const std::string& faces) {
+    f.call("file_write",
+           json{{"path", "main.scad"},
+                {"content", "polyhedron(points=[" + points + "], faces=[" + faces + "]);\n"}});
+    f.ok("render");
+    json info = f.ok("geometry_info");
+    INFO(info.dump());
+    REQUIRE(info["backend"] == "polyset");
+    REQUIRE(info.contains("manifold"));
+    return info["manifold"].get<bool>();
+  };
+  const std::string points = "[0,0,0],[10,0,0],[0,10,0],[0,0,10]";
+  REQUIRE(infoOf(points, "[0,1,2],[0,3,1],[1,3,2],[0,2,3]"));
+  REQUIRE_FALSE(infoOf(points, "[0,1,2],[0,3,1],[1,3,2]"));          // open
+  REQUIRE_FALSE(infoOf(points, "[0,1,2],[0,3,1],[1,3,2],[0,3,2]"));  // one face flipped
+  // The first point given twice: the faces still meet along every edge.
+  REQUIRE(infoOf(points + ",[0,0,0]", "[0,1,2],[4,3,1],[1,3,2],[4,2,3]"));
+}
+
+TEST_CASE("geometry_info reports manifoldness of an imported STL", "[mcp][view]")
+{
+  Fixture f;
+  f.renderCube(20);
+  f.ok("export", json{{"format", "stl"}, {"path", "cube.stl"}});
+  const std::string stl = f.ok("file_read", json{{"path", "cube.stl"}})["content"];
+  const auto infoOf = [&f](const std::string& file) {
+    f.call("file_write", json{{"path", "main.scad"}, {"content", "import(\"" + file + "\");\n"}});
+    f.ok("render");
+    return f.ok("geometry_info");
+  };
+  REQUIRE(infoOf("cube.stl")["manifold"] == true);
+
+  const auto facet = stl.find("facet normal");
+  const std::string end = "endfacet";
+  const auto facetEnd = stl.find(end, facet) + end.size();
+  REQUIRE(facetEnd > facet);
+  f.call("file_write",
+         json{{"path", "open.stl"}, {"content", stl.substr(0, facet) + stl.substr(facetEnd)}});
+  json open = infoOf("open.stl");
+  REQUIRE(open["facets"] == 11);
+  REQUIRE(open["manifold"] == false);
 }
 
 TEST_CASE("view_capture returns PNG images when offscreen GL is available", "[mcp][view]")
