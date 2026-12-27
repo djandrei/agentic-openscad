@@ -57,7 +57,8 @@ void registerViewTools(ToolRegistry& tools, SessionManager& sessions)
 {
   tools.add(ToolDef{
     "camera_get",
-    "Return the current camera: vpt (target), vpr (rotation), vpd (distance), fov, projection.",
+    "Return the current camera: vpt (target), vpr (rotation), vpd (distance), fov, projection. A "
+    "fitted camera is reported as fitted to the last previewed or rendered model.",
     json{{"type", "object"},
          {"properties", json{{"project", projectArgSchema()}}},
          {"additionalProperties", false}},
@@ -68,7 +69,8 @@ void registerViewTools(ToolRegistry& tools, SessionManager& sessions)
   tools.add(ToolDef{
     "camera_set",
     "Change the camera. Any subset of preset, vpt, vpr, vpd, fov, projection and viewAll may be "
-    "given; a preset or viewAll fits the model into view. Returns the new camera.",
+    "given; a preset or viewAll fits the model into view, and the view stays fitted until vpt or "
+    "vpd is set. Returns the new camera; run preview or render first to get the fitted vpt and vpd.",
     json{{"type", "object"}, {"properties", cameraSetProperties}, {"additionalProperties", false}},
     [&sessions](const json& args) {
       auto& session = sessions.resolve(args);

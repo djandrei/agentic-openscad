@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -69,11 +70,18 @@ public:
 
 private:
   void ensureCompiled(CompileMode mode, double timeoutSeconds);
+  // The camera with its target and distance fitted to the last compiled model
+  // when it is a fitted one (viewall); camera_ itself keeps the request, so
+  // that the view is fitted again when the model changes.
+  Camera effectiveCamera() const;
   std::filesystem::path resolveFile(const std::string& file) const;
 
   SessionObserver *observer_ = nullptr;
   bool paused_ = false;
   EngineResult last_;
+  // view::previewBoundingBox of last_ in the current view mode, computed when
+  // first needed: it takes about as long as drawing the preview.
+  mutable std::optional<BoundingBox> previewBox_;
   std::string lastFile_;
   CompileMode lastMode_ = CompileMode::Check;
   std::map<std::string, ParameterSet> parameterValues_;  // per relative file

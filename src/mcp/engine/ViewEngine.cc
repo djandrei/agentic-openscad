@@ -17,6 +17,7 @@
 #include "geometry/PolySet.h"
 #include "geometry/Polygon2d.h"
 #include "glview/ColorMap.h"
+#include "glview/CsgInfo.h"
 #include "glview/OffscreenView.h"
 #include "glview/RenderSettings.h"
 #include "mcp/engine/Base64.h"
@@ -74,7 +75,7 @@ std::array<double, 3> triple(const json& value, const char *name)
 
 bool applyCameraSpec(Camera& camera, const json& spec)
 {
-  bool fit = false;
+  bool fit = camera.viewall;
   if (spec.contains("preset")) {
     const std::string name = spec["preset"].get<std::string>();
     const auto it = presets().find(name);
@@ -198,6 +199,17 @@ CaptureImage capturePreview(Tree& tree, Camera camera, const ViewOptions& option
   std::ostringstream png(std::ios::binary);
   export_png(*glview, png);
   return finishCapture(png.str(), camera, width, height, name);
+}
+
+BoundingBox previewBoundingBox(const Tree& tree, bool thrownTogether)
+{
+  CsgInfo info;
+  info.compile_products(tree);
+  BoundingBox box;
+  for (const auto& products : {info.root_products, info.highlights_products, info.background_products}) {
+    if (products) box.extend(products->getBoundingBox(thrownTogether));
+  }
+  return box;
 }
 
 namespace {

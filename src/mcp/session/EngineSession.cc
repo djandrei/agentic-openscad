@@ -8,6 +8,7 @@
 
 #include "core/Tree.h"
 #include "core/customizer/ParameterObject.h"
+#include "geometry/Geometry.h"
 #include "mcp/engine/CompileEngine.h"
 #include "mcp/engine/ParamEngine.h"
 #include "mcp/engine/ViewEngine.h"
@@ -59,6 +60,7 @@ CompileOutcome EngineSession::compile(const CompileRequest& request)
     // Keep the geometry of the previous render when this run was a preview.
     if (request.mode == CompileMode::Preview) result.geometry = last_.geometry;
     last_ = std::move(result);
+    previewBox_.reset();
     lastFile_ = project().relative(file);
     lastMode_ = request.mode;
   }
@@ -119,16 +121,36 @@ void EngineSession::ensureCompiled(CompileMode mode, double timeoutSeconds)
 
 nlohmann::json EngineSession::cameraGet() const
 {
-  return view::cameraToJson(camera_);
+  return view::cameraToJson(effectiveCamera());
+}
+
+Camera EngineSession::effectiveCamera() const
+{
+  Camera camera = camera_;
+  // A model whose evaluation timed out is not evaluated again for its box.
+  if (!camera.viewall || !last_.rootNode || last_.timedOut) return camera;
+  if (lastMode_ == CompileMode::Render) {
+    if (last_.geometry) camera.viewAll(last_.geometry->getBoundingBox());
+  } else {
+    // last_.geometry belongs to an earlier render here.
+    if (!previewBox_) {
+      const Tree tree(last_.rootNode, last_.documentPath);
+      previewBox_ = view::previewBoundingBox(tree, mode_ == "thrownTogether");
+    }
+    camera.viewAll(*previewBox_);
+  }
+  return camera;
 }
 
 nlohmann::json EngineSession::cameraSet(const nlohmann::json& spec)
 {
-  const bool fit = view::applyCameraSpec(camera_, spec);
-  camera_.viewall = fit;
-  camera_.autocenter = fit;
+  Camera camera = effectiveCamera();
+  const bool fit = view::applyCameraSpec(camera, spec);
+  camera.viewall = fit;
+  camera.autocenter = fit;
+  camera_ = camera;
   if (observer_) observer_->cameraChanged(*this);
-  return view::cameraToJson(camera_);
+  return cameraGet();
 }
 
 nlohmann::json EngineSession::viewOptionsGet() const
@@ -145,6 +167,7 @@ nlohmann::json EngineSession::viewOptionsSet(const nlohmann::json& spec)
       throw ToolError("mode must be preview, render or thrownTogether");
     }
     mode_ = mode;
+    previewBox_.reset();
   }
   if (observer_) observer_->viewOptionsChanged(*this);
   return viewOptionsGet();
@@ -176,6 +199,7 @@ std::vector<view::CaptureImage> EngineSession::capture(const CaptureRequest& req
       }
     } else if (spec.is_object()) {
       name = spec.value("name", std::string("custom"));
+      camera = effectiveCamera();
       const bool fit = view::applyCameraSpec(camera, spec);
       camera.viewall = fit;
       camera.autocenter = fit;

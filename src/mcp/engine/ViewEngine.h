@@ -31,8 +31,10 @@ const std::map<std::string, std::array<double, 3>>& presets();
 
 nlohmann::json cameraToJson(const Camera& camera);
 // Applies {preset, vpt, vpr, vpd, fov, projection} to the camera. Returns true
-// when the spec asks the view to be fitted to the model (preset or viewAll),
-// which callers do once the model's bounding box is known.
+// when the view is to be fitted to the model, which callers do once the model's
+// bounding box is known: the spec asks for it (preset or viewAll), or the
+// camera was fitted already (Camera::viewall) and the spec sets neither vpt
+// nor vpd.
 bool applyCameraSpec(Camera& camera, const nlohmann::json& spec);
 
 nlohmann::json viewOptionsToJson(const ViewOptions& options, const std::string& colorScheme,
@@ -51,6 +53,9 @@ CaptureImage captureGeometry(const std::shared_ptr<const Geometry>& geometry, Ca
 CaptureImage capturePreview(Tree& tree, Camera camera, const ViewOptions& options,
                             const std::string& colorScheme, unsigned width, unsigned height,
                             const std::string& name);
+
+// The box a preview capture of the tree is fitted to.
+BoundingBox previewBoundingBox(const Tree& tree, bool thrownTogether);
 
 // Dimension, facets, bounding box, volume, surface area, manifoldness, ...
 nlohmann::json geometryInfo(const std::shared_ptr<const Geometry>& geometry);

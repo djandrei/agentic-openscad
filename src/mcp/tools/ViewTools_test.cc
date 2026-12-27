@@ -1,7 +1,9 @@
 #include "mcp/tools/ViewTools.h"
 
+#include <array>
 #include <atomic>
 #include <catch2/catch_all.hpp>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -109,6 +111,106 @@ TEST_CASE("camera tools report and change the virtual camera", "[mcp][view]")
   REQUIRE(bad.contains("error"));  // rejected by the schema enum
   json badVpt = f.call("camera_set", json{{"vpt", {1, 2}}});
   REQUIRE(badVpt.contains("error"));
+}
+
+namespace {
+
+// The distance Camera::viewAll picks for a centred box with this diagonal at
+// the default field of view (22.5 degrees).
+double fittedDistance(double x, double y, double z)
+{
+  const double pi = std::acos(-1.0);
+  return std::sqrt(x * x + y * y + z * z) / 2 / std::sin(22.5 / 2 * pi / 180);
+}
+
+void requireCamera(const json& camera, const std::array<double, 3>& vpt, double vpd)
+{
+  INFO(camera.dump());
+  for (int i = 0; i < 3; ++i) {
+    REQUIRE(camera["vpt"][i].get<double>() == Catch::Approx(vpt[i]).margin(1e-9));
+  }
+  REQUIRE(camera["vpd"].get<double>() == Catch::Approx(vpd));
+}
+
+const char *const kOffCentreBox = "translate([0, -5, 0]) cube([10, 10, 8]);\n";
+
+}  // namespace
+
+TEST_CASE("camera tools report the camera fitted to the model", "[mcp][view]")
+{
+  Fixture f;
+  const double boxDistance = fittedDistance(10, 10, 8);
+
+  // Nothing compiled yet: there is no model to fit.
+  requireCamera(f.ok("camera_set", json{{"preset", "iso"}}), {0, 0, 0}, 140);
+
+  f.call("file_write", json{{"path", "main.scad"}, {"content", kOffCentreBox}});
+  f.ok("render");
+  requireCamera(f.ok("camera_get"), {5, 0, 4}, boxDistance);
+  const json iso = f.ok("camera_set", json{{"preset", "iso"}});
+  requireCamera(iso, {5, 0, 4}, boxDistance);
+  json captured = f.call("view_capture", json{{"mode", "render"}, {"width", 160}, {"height", 120}});
+  if (captured["isError"] == false) {
+    REQUIRE(captured["structuredContent"]["views"][0]["camera"] == iso);
+  }
+
+  // A preview keeps the geometry of the previous render; the camera must
+  // follow the previewed model, not that geometry.
+  f.call("file_write", json{{"path", "main.scad"}, {"content", "cube([40, 20, 20]);\n"}});
+  f.ok("preview");
+  requireCamera(f.ok("camera_get"), {20, 10, 10}, fittedDistance(40, 20, 20));
+  captured = f.call("view_capture", json{{"mode", "preview"}, {"width", 160}, {"height", 120}});
+  if (captured["isError"] == false) {
+    REQUIRE(captured["structuredContent"]["views"][0]["camera"] == f.ok("camera_get"));
+  }
+}
+
+TEST_CASE("the fitted camera follows the view mode after a preview", "[mcp][view]")
+{
+  Fixture f;
+  f.call("file_write",
+         json{{"path", "main.scad"},
+              {"content", "difference() { cube(10); translate([5, 0, 0]) cube([25, 10, 10]); }\n"}});
+  f.ok("preview");
+  requireCamera(f.ok("camera_get"), {5, 5, 5}, fittedDistance(10, 10, 10));
+  // Thrown together also draws the subtracted box.
+  f.ok("view_options", json{{"mode", "thrownTogether"}});
+  requireCamera(f.ok("camera_get"), {15, 5, 5}, fittedDistance(30, 10, 10));
+  f.ok("view_options", json{{"mode", "preview"}});
+  requireCamera(f.ok("camera_get"), {5, 5, 5}, fittedDistance(10, 10, 10));
+}
+
+TEST_CASE("changing part of a fitted camera keeps the rest of the fit", "[mcp][view]")
+{
+  Fixture f;
+  f.call("file_write", json{{"path", "main.scad"}, {"content", kOffCentreBox}});
+  f.ok("render");
+  const double boxDistance = fittedDistance(10, 10, 8);
+
+  f.ok("camera_set", json{{"preset", "iso"}});
+  json turned = f.ok("camera_set", json{{"vpr", {60, 0, 30}}});
+  REQUIRE(turned["vpr"] == json::array({60, 0, 30}));
+  requireCamera(turned, {5, 0, 4}, boxDistance);
+  json captured = f.call("view_capture", json{{"mode", "render"}, {"width", 160}, {"height", 120}});
+  if (captured["isError"] == false) {
+    REQUIRE(captured["structuredContent"]["views"][0]["camera"] == turned);
+  }
+  // The same holds for a one-off view of a capture.
+  const json moved{{"vpt", {1, 2, 3}}};
+  captured = f.call("view_capture", json{{"mode", "render"},
+                                         {"width", 160},
+                                         {"height", 120},
+                                         {"views", json::array({json{{"vpr", {10, 0, 0}}}, moved})}});
+  if (captured["isError"] == false) {
+    requireCamera(captured["structuredContent"]["views"][0]["camera"], {5, 0, 4}, boxDistance);
+    requireCamera(captured["structuredContent"]["views"][1]["camera"], {1, 2, 3}, boxDistance);
+  }
+
+  // Moving the target ends the fit but starts from the fitted distance.
+  requireCamera(f.ok("camera_set", moved), {1, 2, 3}, boxDistance);
+  // An explicit camera is left alone, also by a later rotation.
+  f.ok("camera_set", json{{"vpt", {7, 8, 9}}, {"vpd", 250}});
+  requireCamera(f.ok("camera_set", json{{"vpr", {0, 0, 0}}}), {7, 8, 9}, 250);
 }
 
 TEST_CASE("view_options reports and validates options", "[mcp][view]")
