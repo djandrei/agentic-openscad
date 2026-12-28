@@ -1,8 +1,14 @@
 #include "mcp/transport/HttpTransport.h"
 
+#include <atomic>
 #include <catch2/catch_all.hpp>
+#include <chrono>
+#include <future>
 #include <map>
+#include <mutex>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include <boost/asio.hpp>
 #include <boost/beast/core.hpp>
@@ -199,4 +205,178 @@ TEST_CASE("generateToken yields distinct hex strings", "[mcp][http]")
   REQUIRE(a.size() == 32);
   REQUIRE(a != b);
   REQUIRE(a.find_first_not_of("0123456789abcdef") == std::string::npos);
+}
+
+namespace {
+
+// A tool that runs until it is released.
+struct Blocker {
+  std::atomic<int> running{0};
+  std::atomic<int> most{0};
+  std::atomic<int> finished{0};
+  std::atomic<bool> released{false};
+
+  void addTo(mcp::ToolRegistry& tools)
+  {
+    tools.add(mcp::ToolDef{"block", "", json{{"type", "object"}}, [this](const json&) {
+                             const int now = ++running;
+                             if (now > most) most = now;
+                             while (!released) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                             --running;
+                             ++finished;
+                             return mcp::ToolResult::text("done");
+                           }});
+  }
+  void waitUntilRunning() const
+  {
+    while (running == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+};
+
+const std::string kBlock = R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"block"}})";
+
+std::future<unsigned> postLater(unsigned short port, const std::string& body)
+{
+  return std::async(std::launch::async,
+                    [port, body] { return post(port, body, "secret").result_int(); });
+}
+
+tcp::socket connectTo(net::io_context& ioc, unsigned short port)
+{
+  tcp::socket socket(ioc);
+  socket.connect(tcp::endpoint(net::ip::make_address("127.0.0.1"), port));
+  return socket;
+}
+
+}  // namespace
+
+TEST_CASE("HTTP transport checks requests while a call runs", "[mcp][http]")
+{
+  Fixture f;
+  Blocker blocker;
+  blocker.addTo(f.tools);
+  mcp::HttpTransport transport(f.server, f.options);
+  transport.start();
+  post(transport.port(), kInitialize, "secret");
+
+  auto call = postLater(transport.port(), kBlock);
+  blocker.waitUntilRunning();
+  REQUIRE(post(transport.port(), kInitialize, "wrong").result_int() == 401);
+  REQUIRE(blocker.finished == 0);
+
+  blocker.released = true;
+  REQUIRE(call.get() == 200);
+}
+
+TEST_CASE("HTTP transport runs calls one at a time and refuses too many", "[mcp][http]")
+{
+  Fixture f;
+  Blocker blocker;
+  blocker.addTo(f.tools);
+  mcp::HttpTransport transport(f.server, f.options);
+  transport.start();
+  post(transport.port(), kInitialize, "secret");
+
+  // One more than may wait: whichever comes last is refused, and at once.
+  std::vector<std::future<unsigned>> calls;
+  for (int i = 0; i < 17; ++i) calls.push_back(postLater(transport.port(), kBlock));
+  int refused = 0;
+  while (refused == 0) {
+    for (auto& call : calls) {
+      if (call.valid() && call.wait_for(std::chrono::milliseconds(1)) == std::future_status::ready) {
+        REQUIRE(call.get() == 503);
+        ++refused;
+      }
+    }
+  }
+  REQUIRE(refused == 1);
+  blocker.released = true;
+  for (auto& call : calls) {
+    if (call.valid()) REQUIRE(call.get() == 200);
+  }
+  REQUIRE(blocker.finished == 16);
+  REQUIRE(blocker.most == 1);
+  REQUIRE(post(transport.port(), kBlock, "secret").result_int() == 200);
+}
+
+TEST_CASE("HTTP transport disconnects a client that sends nothing", "[mcp][http]")
+{
+  Fixture f;
+  f.options.ioTimeout = std::chrono::milliseconds(200);
+  mcp::HttpTransport transport(f.server, f.options);
+  transport.start();
+  net::io_context ioc;
+  tcp::socket idle = connectTo(ioc, transport.port());
+  net::write(idle, net::buffer(std::string("POST /mcp HTTP/1.1\r\n")));
+
+  REQUIRE(post(transport.port(), kInitialize, "secret").result_int() == 200);
+  char byte = 0;
+  beast::error_code ec;
+  REQUIRE(idle.read_some(net::buffer(&byte, 1), ec) == 0);  // returns once the server hangs up
+  REQUIRE(ec);
+}
+
+TEST_CASE("HTTP transport lets a call run longer than the socket timeout", "[mcp][http]")
+{
+  Fixture f;
+  f.options.ioTimeout = std::chrono::milliseconds(100);
+  Blocker blocker;
+  blocker.addTo(f.tools);
+  mcp::HttpTransport transport(f.server, f.options);
+  transport.start();
+  post(transport.port(), kInitialize, "secret");
+  auto call = postLater(transport.port(), kBlock);
+  blocker.waitUntilRunning();
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  blocker.released = true;
+  REQUIRE(call.get() == 200);
+}
+
+TEST_CASE("HTTP transport stops with idle connections and waiting calls", "[mcp][http]")
+{
+  Fixture f;
+  Blocker blocker;
+  blocker.addTo(f.tools);
+  std::atomic<bool> stopping{false};
+  std::mutex mutex;
+  // Like the headless queue and the viewer: gives up on waiting calls when stopping.
+  mcp::HttpTransport transport(f.server, f.options, [&](const std::function<void()>& fn) {
+    while (!mutex.try_lock()) {
+      if (stopping) return;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    if (!stopping) fn();
+    mutex.unlock();
+  });
+  transport.start();
+  post(transport.port(), kInitialize, "secret");
+  net::io_context ioc;
+  tcp::socket idle = connectTo(ioc, transport.port());
+  auto running = std::async(std::launch::async, [&] {
+    try {
+      post(transport.port(), kBlock, "secret");
+    } catch (const std::exception&) {  // the connection may be closed first
+    }
+  });
+  blocker.waitUntilRunning();
+  auto waiting = std::async(std::launch::async, [&] {
+    try {
+      post(transport.port(), kBlock, "secret");
+    } catch (const std::exception&) {
+    }
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+  stopping = true;
+  auto stopped = std::async(std::launch::async, [&] { transport.stop(); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  blocker.released = true;
+  REQUIRE(stopped.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+  running.get();
+  waiting.get();
+  REQUIRE(blocker.finished == 1);
+
+  stopping = false;
+  transport.start();  // and it can be started again
+  REQUIRE(post(transport.port(), kInitialize, "secret").result_int() == 200);
 }

@@ -3,22 +3,22 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <iomanip>
+#include <list>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <random>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 
 #include <boost/asio.hpp>
-#ifndef _WIN32
-#include <sys/socket.h>
-#include <sys/time.h>
-#endif
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 
@@ -91,56 +91,131 @@ public:
   {
   }
 
+  using Clock = std::chrono::steady_clock;
+
+  // One client connection and the thread that serves it. `mutex` guards the
+  // socket against being closed while another thread shuts it down.
+  struct Connection {
+    explicit Connection(tcp::socket s) : socket(std::move(s)) {}
+    tcp::socket socket;
+    std::mutex mutex;
+    std::optional<Clock::time_point> deadline;  // set while reading or writing
+    std::thread thread;
+    std::atomic<bool> finished{false};
+
+    void expireAfter(Clock::duration timeout)
+    {
+      const std::lock_guard<std::mutex> lock(mutex);
+      deadline = Clock::now() + timeout;
+    }
+    void neverExpire()
+    {
+      const std::lock_guard<std::mutex> lock(mutex);
+      deadline.reset();
+    }
+    // Ends blocking reads and writes of the serving thread.
+    void shutdown()
+    {
+      const std::lock_guard<std::mutex> lock(mutex);
+      shutdownLocked();
+    }
+    void shutdownIfExpired()
+    {
+      const std::lock_guard<std::mutex> lock(mutex);
+      if (deadline && Clock::now() > *deadline) shutdownLocked();
+    }
+    void close()
+    {
+      const std::lock_guard<std::mutex> lock(mutex);
+      deadline.reset();
+      shutdownLocked();
+      beast::error_code ec;
+      socket.close(ec);
+    }
+
+  private:
+    void shutdownLocked()
+    {
+      beast::error_code ec;
+      if (socket.is_open()) socket.shutdown(tcp::socket::shutdown_both, ec);
+    }
+  };
+
   Server& server;
   HttpOptions options;
   Executor executor;
   net::io_context ioc{1};
   std::optional<tcp::acceptor> acceptor;
-  std::thread thread;
+  net::steady_timer sweepTimer{ioc};
+  std::thread thread;  // accepts connections and disconnects slow clients
   std::atomic<bool> running{false};
+  std::atomic<int> calls{0};
+  // Touched by the accepting thread, and by stop() once that has ended.
+  std::list<std::unique_ptr<Connection>> connections;
 
   void doAccept(HttpTransport *owner)
   {
     acceptor->async_accept([this, owner](beast::error_code ec, tcp::socket socket) {
-      if (!ec && running) serve(owner, std::move(socket));
+      if (!ec && running) startConnection(owner, std::move(socket));
       if (running && acceptor && acceptor->is_open()) doAccept(owner);
     });
   }
 
-  void serve(HttpTransport *owner, tcp::socket socket)
+  void joinFinished()
   {
-    // Read/write timeouts so a stalled client cannot block the single
-    // serving thread for ever.
-#ifdef _WIN32
-    const DWORD timeoutMs = 30000;
-    setsockopt(socket.native_handle(), SOL_SOCKET, SO_RCVTIMEO,
-               reinterpret_cast<const char *>(&timeoutMs), sizeof(timeoutMs));
-    setsockopt(socket.native_handle(), SOL_SOCKET, SO_SNDTIMEO,
-               reinterpret_cast<const char *>(&timeoutMs), sizeof(timeoutMs));
-#else
-    const timeval timeout{30, 0};
-    setsockopt(socket.native_handle(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-    setsockopt(socket.native_handle(), SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
-#endif
-    try {
-      serveRequest(owner, socket);
-    } catch (const std::exception&) {
-      // Malformed request or broken connection: drop it, keep accepting.
+    for (auto it = connections.begin(); it != connections.end();) {
+      if ((*it)->finished) {
+        (*it)->thread.join();
+        it = connections.erase(it);
+      } else {
+        ++it;
+      }
     }
-    beast::error_code ec;
-    socket.shutdown(tcp::socket::shutdown_both, ec);
   }
 
-  // Serves one request, then the connection is closed (Connection: close):
-  // this single thread serves connections in turn, so an idle keep-alive
-  // connection would hold up every other client until it timed out.
-  void serveRequest(HttpTransport *owner, tcp::socket& socket)
+  void sweep()
+  {
+    sweepTimer.expires_after(std::min<Clock::duration>(options.ioTimeout, std::chrono::seconds(1)));
+    sweepTimer.async_wait([this](beast::error_code ec) {
+      if (ec || !running) return;
+      joinFinished();
+      for (auto& connection : connections) connection->shutdownIfExpired();
+      sweep();
+    });
+  }
+
+  void startConnection(HttpTransport *owner, tcp::socket socket)
+  {
+    joinFinished();
+    if (connections.size() >= kMaxConnections) return;  // closes the socket
+    connections.push_back(std::make_unique<Connection>(std::move(socket)));
+    Connection *connection = connections.back().get();
+    try {
+      connection->thread = std::thread([this, owner, connection] {
+        try {
+          serveRequest(owner, *connection);
+        } catch (const std::exception&) {
+          // Malformed request or broken connection: drop it.
+        }
+        connection->close();
+        connection->finished = true;
+      });
+    } catch (const std::system_error&) {
+      connections.pop_back();  // no thread available: drop the connection
+    }
+  }
+
+  // Serves one request, then the connection is closed (Connection: close), so
+  // that idle connections do not hold threads.
+  void serveRequest(HttpTransport *owner, Connection& connection)
   {
     beast::error_code ec;
     beast::flat_buffer buffer;
     http::request_parser<http::string_body> parser;
     parser.body_limit(64U * 1024U * 1024U);
-    http::read(socket, buffer, parser, ec);
+    connection.expireAfter(options.ioTimeout);
+    http::read(connection.socket, buffer, parser, ec);
+    connection.neverExpire();
     if (ec) return;
     const auto req = parser.release();
 
@@ -158,7 +233,8 @@ public:
     res.keep_alive(false);
     res.body() = result.body;
     res.prepare_payload();
-    http::write(socket, res, ec);
+    connection.expireAfter(options.ioTimeout);
+    http::write(connection.socket, res, ec);
   }
 };
 
@@ -194,6 +270,7 @@ void HttpTransport::start()
   impl_->options.port = impl_->acceptor->local_endpoint().port();
   impl_->running = true;
   impl_->doAccept(this);
+  impl_->sweep();
   impl_->thread = std::thread([this] { impl_->ioc.run(); });
 }
 
@@ -201,13 +278,19 @@ void HttpTransport::stop()
 {
   if (!impl_->running) return;
   impl_->running = false;
-  net::post(impl_->ioc, [this] {
-    beast::error_code ec;
-    if (impl_->acceptor) impl_->acceptor->close(ec);
-  });
   impl_->ioc.stop();
   if (impl_->thread.joinable()) impl_->thread.join();
   impl_->acceptor.reset();
+  impl_->sweepTimer.cancel();
+  // Runs the handlers of the cancelled operations, so that none is left for
+  // the next start.
+  impl_->ioc.restart();
+  impl_->ioc.poll();
+  // A call that runs is waited for; the executor returns at once for the ones
+  // still waiting when the program is stopping.
+  for (auto& connection : impl_->connections) connection->shutdown();
+  for (auto& connection : impl_->connections) connection->thread.join();
+  impl_->connections.clear();
 }
 
 bool HttpTransport::running() const
@@ -262,8 +345,21 @@ HttpTransport::Response HttpTransport::handle(const std::string& method, const s
     return r;
   }
 
+  struct CallCount {
+    std::atomic<int>& calls;
+    const int position;
+    explicit CallCount(std::atomic<int>& c) : calls(c), position(++c) {}
+    ~CallCount() { --calls; }
+  } const count(impl_->calls);
+  if (count.position > kMaxCalls) return errorResponse(503, "Too many calls are waiting");
+
   std::optional<nlohmann::json> response;
-  impl_->executor([&] { response = impl_->server.handleText(body); });
+  bool ran = false;
+  impl_->executor([&] {
+    response = impl_->server.handleText(body);
+    ran = true;
+  });
+  if (!ran) return errorResponse(503, "The server is stopping");
   if (!response) return {202, "application/json", "", {}};
   return jsonResponse(200, jsonrpc::serialize(*response));
 }

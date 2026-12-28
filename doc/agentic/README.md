@@ -129,6 +129,5 @@ checked (see `client-setup.md`).
 - Packaging (AppImage and other installers) is unchanged from upstream.
 - SSE streaming of notifications over HTTP is not implemented; every tool
   works without it.
-- A single transport thread serves requests one at a time, one request per
-  connection (`Connection: close`); `cancel` of a running compile is
-  therefore not offered (use `timeoutSeconds`).
+- `cancel` of a running compile is not offered (use `timeoutSeconds`). Requests
+  are received while a call runs, but calls run one at a time.

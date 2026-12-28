@@ -78,9 +78,11 @@ prints the URL, the token and the `claude mcp add` command on stderr (with
 `--mcp-token-file`, the file path instead of the token; see above). A
 launch without a display behaves the same way on the default port.
 
-The server answers every request with `Connection: close`: one thread
-serves connections in turn, so a client that kept an idle connection open
-would hold up the others.
+The server answers every request with `Connection: close`. It receives
+requests while a call runs, but runs calls one at a time in the order of
+arrival; when 16 are waiting or running, further ones get status 503. A
+client that takes more than 30 seconds to send a request or to read the
+reply is disconnected; the call itself may take longer.
 
 ## Other clients
 

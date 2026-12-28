@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <map>
 #include <memory>
 #include <string>
@@ -18,6 +19,9 @@ struct HttpOptions {
   // rejects every request). The viewer uses this to add and revoke tokens.
   std::shared_ptr<TokenStore> tokens;
   std::string path = "/mcp";
+  // A client that takes longer to send its request or to read the response is
+  // disconnected. Does not limit how long a call may run.
+  std::chrono::milliseconds ioTimeout{30000};
 };
 
 // Random bearer token, `bytes` random bytes rendered as hex.
@@ -26,8 +30,9 @@ std::string generateToken(size_t bytes = 16);
 // MCP Streamable HTTP transport (POST only; no server-initiated SSE stream).
 // Binds to the loopback address, validates the Origin header against
 // localhost to block DNS-rebinding, and requires `Authorization: Bearer
-// <token>`. Requests are served on a dedicated thread; Server calls go through
-// the executor.
+// <token>`. Every connection has its own thread, so a request is received and
+// checked while another one runs; Server calls go through the executor, one at
+// a time.
 class HttpTransport
 {
 public:
@@ -38,7 +43,7 @@ public:
     std::map<std::string, std::string> headers;
   };
 
-  HttpTransport(Server& server, HttpOptions options, Executor executor = directExecutor);
+  HttpTransport(Server& server, HttpOptions options, Executor executor = serialExecutor());
   ~HttpTransport();
 
   HttpTransport(const HttpTransport&) = delete;
@@ -53,11 +58,16 @@ public:
   std::string url() const;  // http://<bind>:<port><path>
 
   // Handles one HTTP request without a socket. Header names must be lowercase.
-  // Public so the protocol-level behaviour is unit-testable.
+  // Public so the protocol-level behaviour is unit-testable. Thread-safe.
   Response handle(const std::string& method, const std::string& target,
                   const std::map<std::string, std::string>& headers, const std::string& body);
 
 private:
+  // More calls than this waiting or running are refused with 503, and more
+  // connections than kMaxConnections are closed at once.
+  static constexpr int kMaxCalls = 16;
+  static constexpr size_t kMaxConnections = 64;
+
   class Impl;
   std::unique_ptr<Impl> impl_;
 };
