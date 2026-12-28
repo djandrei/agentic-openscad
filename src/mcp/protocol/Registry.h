@@ -77,6 +77,8 @@ struct ToolDef {
   json inputSchema = json{{"type", "object"}, {"properties", json::object()}};
   std::function<ToolResult(const json& args)> handler;
   std::optional<ToolHints> hints = std::nullopt;
+  // Describes structuredContent; null when the tool has none.
+  json outputSchema = nullptr;
 };
 
 class ToolRegistry

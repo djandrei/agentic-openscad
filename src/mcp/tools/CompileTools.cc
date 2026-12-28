@@ -7,6 +7,7 @@
 #include "mcp/engine/CompileEngine.h"
 #include "mcp/session/MessageLog.h"
 #include "mcp/tools/CoreTools.h"
+#include "mcp/tools/Output.h"
 
 namespace mcp {
 
@@ -36,6 +37,39 @@ json compileSchema(bool withTimeout)
   json properties{{"project", projectArgSchema()}, {"file", fileArgSchema()}};
   if (withTimeout) properties["timeoutSeconds"] = timeoutSchema();
   return json{{"type", "object"}, {"properties", properties}, {"additionalProperties", false}};
+}
+
+json messagesSchema()
+{
+  return output::list(output::object(
+    json{{"seq", output::integer()},
+         {"severity", output::string()},
+         {"group", output::string()},
+         {"text", output::string()}},
+    json{{"file", output::string()}, {"line", output::integer()}, {"column", output::integer()}}));
+}
+
+json compileOutput(bool withGeometry)
+{
+  json optional = json::object();
+  if (withGeometry) {
+    optional["geometry"] =
+      output::object(json{{"empty", output::boolean()}}, json{{"dimension", output::integer()},
+                                                              {"facets", output::integer()},
+                                                              {"boundingBox", output::box()}});
+  }
+  return output::object(json{{"ok", output::boolean()},
+                             {"mode", output::string()},
+                             {"file", output::string()},
+                             {"parsed", output::boolean()},
+                             {"errors", output::integer()},
+                             {"warnings", output::integer()},
+                             {"timedOut", output::boolean()},
+                             {"cancelled", output::boolean()},
+                             {"unsavedEditor", output::boolean()},
+                             {"millis", output::number()},
+                             {"messages", messagesSchema()}},
+                        optional);
 }
 
 // Message paths relative to the project where possible.
@@ -119,7 +153,7 @@ void registerCompileTools(ToolRegistry& tools, SessionManager& sessions)
     "column.",
     compileSchema(false),
     [&sessions](const json& args) { return runCompile(sessions, args, CompileMode::Check, "check"); },
-    hints::kReads});
+    hints::kReads, compileOutput(false)});
 
   tools.add(ToolDef{
     "preview",
@@ -130,7 +164,7 @@ void registerCompileTools(ToolRegistry& tools, SessionManager& sessions)
     [&sessions](const json& args) {
       return runCompile(sessions, args, CompileMode::Preview, "preview");
     },
-    hints::kReads});
+    hints::kReads, compileOutput(false)});
 
   tools.add(ToolDef{
     "render",
@@ -139,7 +173,7 @@ void registerCompileTools(ToolRegistry& tools, SessionManager& sessions)
     "the messages. In GUI mode the mesh is shown in the 3D view.",
     compileSchema(true),
     [&sessions](const json& args) { return runCompile(sessions, args, CompileMode::Render, "render"); },
-    hints::kReads});
+    hints::kReads, compileOutput(true)});
 
   tools.add(ToolDef{"ast_dump",
                     "Return the parsed abstract syntax tree of a file as OpenSCAD source text.",

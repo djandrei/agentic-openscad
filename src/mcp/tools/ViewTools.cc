@@ -6,6 +6,7 @@
 #include "mcp/engine/Base64.h"
 #include "mcp/engine/ViewEngine.h"
 #include "mcp/tools/CoreTools.h"
+#include "mcp/tools/Output.h"
 
 namespace mcp {
 
@@ -50,6 +51,15 @@ json viewOptionProperties()
     {"colorScheme",
      json{{"type", "string"}, {"description", "One of the names reported by view_options."}}},
     {"mode", json{{"type", "string"}, {"enum", json::array({"preview", "render", "thrownTogether"})}}}};
+}
+
+json cameraOutput()
+{
+  return output::object(json{{"vpt", output::list(output::number())},
+                             {"vpr", output::list(output::number())},
+                             {"vpd", output::number()},
+                             {"fov", output::number()},
+                             {"projection", output::string()}});
 }
 
 }  // namespace
@@ -174,7 +184,13 @@ void registerViewTools(ToolRegistry& tools, SessionManager& sessions)
       result.structuredContent = json{{"views", views}};
       return result;
     },
-    hints::kReplacesFiles});
+    hints::kReplacesFiles,
+    output::object(json{{"views", output::list(output::object(json{{"name", output::string()},
+                                                                   {"width", output::integer()},
+                                                                   {"height", output::integer()},
+                                                                   {"camera", cameraOutput()},
+                                                                   {"bytes", output::integer()}},
+                                                              json{{"path", output::string()}}))}})});
 
   tools.add(ToolDef{
     "geometry_info",
@@ -184,7 +200,18 @@ void registerViewTools(ToolRegistry& tools, SessionManager& sessions)
          {"properties", json{{"project", projectArgSchema()}}},
          {"additionalProperties", false}},
     [&sessions](const json& args) { return ToolResult::data(sessions.resolve(args).geometryInfo()); },
-    hints::kReads});
+    hints::kReads,
+    output::object(
+      json{
+        {"dimension", output::integer()}, {"empty", output::boolean()}, {"facets", output::integer()}},
+      json{{"boundingBox", output::box()},
+           {"backend", output::string()},
+           {"manifold", output::boolean()},
+           {"vertices", output::integer()},
+           {"volume", output::number()},
+           {"surfaceArea", output::number()},
+           {"area", output::number()},
+           {"contours", output::integer()}})});
 
   tools.add(ToolDef{
     "export",
@@ -209,7 +236,9 @@ void registerViewTools(ToolRegistry& tools, SessionManager& sessions)
                                                      args["path"].get<std::string>(),
                                                      args.value("options", json::object())));
     },
-    hints::kReplacesFiles});
+    hints::kReplacesFiles,
+    output::object(
+      json{{"format", output::string()}, {"path", output::string()}, {"bytes", output::integer()}})});
 }
 
 }  // namespace mcp

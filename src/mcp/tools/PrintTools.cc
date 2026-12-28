@@ -2,10 +2,21 @@
 
 #include "mcp/engine/PrintEngine.h"
 #include "mcp/tools/CoreTools.h"
+#include "mcp/tools/Output.h"
 
 namespace mcp {
 
 using nlohmann::json;
+
+namespace {
+
+json wallSpot()
+{
+  return output::object(
+    json{{"thickness", output::number()}, {"position", output::list(output::number())}});
+}
+
+}  // namespace
 
 void registerPrintTools(ToolRegistry& tools, SessionManager& sessions)
 {
@@ -41,7 +52,26 @@ void registerPrintTools(ToolRegistry& tools, SessionManager& sessions)
       options.timeoutSeconds = args.value("timeoutSeconds", options.timeoutSeconds);
       return ToolResult::data(sessions.resolve(args).printability(options));
     },
-    hints::kReads});
+    hints::kReads,
+    output::object(json{
+      {"overhangAngle", output::number()},
+      {"bedContactArea", output::number()},
+      {"overhangs", output::object(json{
+                      {"area", output::number()},
+                      {"regions", output::integer()},
+                      {"largest", output::list(output::object(json{{"area", output::number()},
+                                                                   {"steepestAngle", output::number()},
+                                                                   {"boundingBox", output::box()}}))}})},
+      {"walls", output::object(json{{"minWall", output::number()},
+                                    {"areaPerSample", output::number()},
+                                    {"thinnest", output::orNull(wallSpot())},
+                                    {"thinArea", output::number()},
+                                    {"regions", output::integer()},
+                                    {"largest", output::list(output::object(
+                                                  json{{"thickness", output::number()},
+                                                       {"position", output::list(output::number())},
+                                                       {"area", output::number()},
+                                                       {"boundingBox", output::box()}}))}})}})});
 }
 
 }  // namespace mcp

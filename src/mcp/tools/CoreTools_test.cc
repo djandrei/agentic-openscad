@@ -7,6 +7,7 @@
 #include "mcp/protocol/Registry.h"
 #include "mcp/protocol/Server.h"
 #include "mcp/session/SessionManager.h"
+#include "mcp/testing/OutputCheck.h"
 #include "mcp/testing/TempDir.h"
 
 using nlohmann::json;
@@ -46,6 +47,7 @@ struct Fixture {
                                               {"params", json{{"name", name}, {"arguments", args}}}});
     REQUIRE(response.has_value());
     REQUIRE(response->contains("result"));
+    mcp::testing::checkOutput(tools, name, (*response)["result"]);
     return (*response)["result"];
   }
 };

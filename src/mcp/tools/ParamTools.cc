@@ -3,6 +3,7 @@
 #include <string>
 
 #include "mcp/tools/CoreTools.h"
+#include "mcp/tools/Output.h"
 
 namespace mcp {
 
@@ -38,7 +39,14 @@ void registerParamTools(ToolRegistry& tools, SessionManager& sessions)
       auto& session = sessions.resolve(args);
       return ToolResult::data(session.paramsGet(fileOf(args, session)));
     },
-    hints::kReads});
+    hints::kReads,
+    output::object(json{
+      {"file", output::string()},
+      {"parameters",
+       output::list(output::object(json{{"name", output::string()}, {"value", json::object()}},
+                                   json{{"caption", output::string()}, {"group", output::string()}}))},
+      {"overrides", output::anyObject()},
+      {"presets", output::list(output::string())}})});
 
   tools.add(ToolDef{
     "params_set",
@@ -64,7 +72,14 @@ void registerParamTools(ToolRegistry& tools, SessionManager& sessions)
         fileOf(args, session), args.value("values", json::object()), args.value("preset", std::string()),
         args.value("reset", false), args.value("full", false)));
     },
-    hints::kChangesState});
+    hints::kChangesState,
+    output::object(json{
+      {"file", output::string()},
+      {"parameters",
+       output::list(output::object(json{{"name", output::string()}, {"value", json::object()}},
+                                   json{{"caption", output::string()}, {"group", output::string()}}))},
+      {"overrides", output::anyObject()},
+      {"presets", output::list(output::string())}})});
 
   tools.add(ToolDef{"params_presets_list",
                     "List the customizer presets stored next to a file (<file>.json) with their values.",

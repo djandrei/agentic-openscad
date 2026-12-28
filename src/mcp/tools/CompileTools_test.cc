@@ -16,6 +16,7 @@
 #include "mcp/protocol/Server.h"
 #include "mcp/session/MessageLog.h"
 #include "mcp/session/SessionManager.h"
+#include "mcp/testing/OutputCheck.h"
 #include "mcp/testing/TempDir.h"
 #include "mcp/tools/CoreTools.h"
 #include "mcp/tools/FileTools.h"
@@ -67,6 +68,7 @@ struct Fixture {
                                               {"params", json{{"name", name}, {"arguments", args}}}});
     REQUIRE(response.has_value());
     REQUIRE(response->contains("result"));
+    mcp::testing::checkOutput(tools, name, (*response)["result"]);
     return (*response)["result"];
   }
 

@@ -66,6 +66,25 @@ TEST_CASE("Every tool states all four hints", "[mcp][tools]")
   }
 }
 
+// Only the most used tools: clients load the whole list, and schemas for all of
+// them would make it half again as large.
+TEST_CASE("The most used tools describe their replies", "[mcp][tools]")
+{
+  const AllTools all;
+  std::set<std::string> described;
+  for (const auto& tool : all.tools.listJson()) {
+    if (!tool.contains("outputSchema")) continue;
+    INFO(tool["name"]);
+    described.insert(tool["name"].get<std::string>());
+    REQUIRE(tool["outputSchema"]["type"] == "object");  // MCP allows nothing else
+    REQUIRE_FALSE(tool["outputSchema"].contains("additionalProperties"));
+  }
+  REQUIRE(described == std::set<std::string>{"project_open", "project_info", "file_list", "file_read",
+                                             "file_write", "check", "preview", "render", "view_capture",
+                                             "geometry_info", "printability_check", "export",
+                                             "params_get", "params_set"});
+}
+
 // Clients approve calls by these, so a tool moves between the sets only on purpose.
 TEST_CASE("The hints name the tools that write, destroy and use the network", "[mcp][tools]")
 {

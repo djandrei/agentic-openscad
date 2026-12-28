@@ -4,6 +4,7 @@
 
 #include "mcp/BuildInfo.h"
 #include "mcp/Capabilities.h"
+#include "mcp/tools/Output.h"
 #include "version.h"
 
 namespace mcp {
@@ -17,6 +18,26 @@ json projectArgSchema()
                "Project folder (as returned by project_open). Defaults to the current project when "
                "only one is open or one was used last."}};
 }
+
+namespace {
+
+// A project without its session state, which only some tools add.
+json projectSchema()
+{
+  return output::object(json{{"id", output::string()},
+                             {"name", output::string()},
+                             {"root", output::string()},
+                             {"main", output::string()},
+                             {"mainExists", output::boolean()}},
+                        json{{"mode", output::string()},
+                             {"config", output::anyObject()},
+                             {"busy", output::boolean()},
+                             {"paused", output::boolean()},
+                             {"hasGeometry", output::boolean()},
+                             {"lastFile", output::string()}});
+}
+
+}  // namespace
 
 std::string serverInstructions()
 {
@@ -87,7 +108,7 @@ void registerCoreTools(ToolRegistry& tools, SessionManager& sessions)
       info["mode"] = sessions.mode();
       return ToolResult::data(info);
     },
-    hints::kChangesState});
+    hints::kChangesState, projectSchema()});
 
   tools.add(
     ToolDef{"project_list", "List the open projects.",
@@ -116,7 +137,7 @@ void registerCoreTools(ToolRegistry& tools, SessionManager& sessions)
               info["mode"] = sessions.mode();
               return ToolResult::data(info);
             },
-            hints::kReads});
+            hints::kReads, projectSchema()});
 
   tools.add(ToolDef{
     "project_set",

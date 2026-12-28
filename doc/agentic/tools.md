@@ -19,6 +19,19 @@ replace an image.
 | `library_install` | false | true | false | true |
 | `library_registry_add` `docs_update` | false | false | false | true |
 
+## Output schemas
+
+These tools carry an `outputSchema` that describes `structuredContent`:
+`project_open` `project_info` `file_list` `file_read` `file_write` `check`
+`preview` `render` `view_capture` `geometry_info` `printability_check`
+`export` `params_get` `params_set`. The other tools reply with structured
+content too, but have no schema, which keeps the tool list small.
+
+A field is required only when every reply has it. Replies can have fields that
+the schema does not name, and later versions can add more. An error can have
+structured content as well: after a conflict, `file_write` reports `path`,
+`currentVersion` and `baseVersion`, so its schema requires only `path`.
+
 ## Time limits and cancelling
 
 `timeoutSeconds` covers the script, the geometry and, for `view_capture`,

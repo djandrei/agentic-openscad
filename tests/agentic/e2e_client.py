@@ -133,11 +133,33 @@ class HttpClient:
         pass
 
 
+JSON_TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "number": (int, float),
+              "integer": int, "null": type(None)}
+
+
+def schema_error(schema, value, path="$"):
+    """Why `value` does not match `schema`, or None. Knows what the tools' output schemas use."""
+    names = schema.get("type", list(JSON_TYPES))
+    names = names if isinstance(names, list) else [names]
+    if not any(isinstance(value, JSON_TYPES[n]) and (n == "boolean" or not isinstance(value, bool)) for n in names):
+        return f"{path} is not {'/'.join(names)}: {value!r}"
+    children = []
+    if isinstance(value, dict):
+        for key in schema.get("required", []):
+            if key not in value:
+                return f"{path}.{key} is missing"
+        children = [(s, value[k], f"{path}.{k}") for k, s in schema.get("properties", {}).items() if k in value]
+    elif isinstance(value, list) and "items" in schema:
+        children = [(schema["items"], v, f"{path}[{i}]") for i, v in enumerate(value)]
+    return next((e for e in (schema_error(*c) for c in children) if e), None)
+
+
 class Scenario:
     def __init__(self, client):
         self.client = client
         self.failures = 0
         self.steps = 0
+        self.output_schemas = {}  # by tool, once listed
 
     def check(self, condition, description):
         self.steps += 1
@@ -151,7 +173,12 @@ class Scenario:
         response = self.client.request("tools/call", {"name": tool, "arguments": args})
         if "error" in response:
             raise McpError(f"{tool}: JSON-RPC error {response['error']}")
-        return response["result"]
+        result = response["result"]
+        if tool in self.output_schemas and "structuredContent" in result:
+            error = schema_error(self.output_schemas[tool], result["structuredContent"])
+            if error:
+                self.check(False, f"{tool} replies as its output schema says: {error}")
+        return result
 
     def tool_ok(self, tool, **args):
         result = self.call(tool, **args)
@@ -178,6 +205,8 @@ def run_scenario(client, project_dir, expect_mode=None):
 
     tools = client.request("tools/list")["result"]["tools"]
     names = {t["name"] for t in tools}
+    s.output_schemas = {t["name"]: t["outputSchema"] for t in tools if "outputSchema" in t}
+    s.check({"file_write", "render", "printability_check"} <= set(s.output_schemas), "the main tools have output schemas")
     hints = {t["name"]: t.get("annotations", {}) for t in tools}
     s.check(all(len(h) == 4 for h in hints.values()), "every tool states its four hints")
     s.check(hints["file_read"].get("readOnlyHint") is True, "file_read is marked read-only")

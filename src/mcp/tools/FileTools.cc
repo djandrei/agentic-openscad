@@ -6,6 +6,7 @@
 
 #include "mcp/session/FileStore.h"
 #include "mcp/tools/CoreTools.h"
+#include "mcp/tools/Output.h"
 
 namespace mcp {
 
@@ -28,28 +29,33 @@ std::optional<std::string> optionalString(const json& args, const char *key)
 
 void registerFileTools(ToolRegistry& tools, SessionManager& sessions)
 {
-  tools.add(
-    ToolDef{"file_list",
-            "List the files of the project (paths relative to the project root) with size and version. "
-            "Hidden entries are skipped unless includeHidden is set.",
-            json{{"type", "object"},
-                 {"properties",
-                  json{{"project", projectArgSchema()},
-                       {"dir", pathSchema("Sub-folder to list; default is the project root.")},
-                       {"recursive", json{{"type", "boolean"}, {"description", "Default true."}}},
-                       {"includeHidden", json{{"type", "boolean"}, {"description", "Default false."}}}}},
-                 {"additionalProperties", false}},
-            [&sessions](const json& args) {
-              auto& session = sessions.resolve(args);
-              bool truncated = false;
-              const auto entries =
-                session.files().list(args.value("dir", std::string(".")), args.value("recursive", true),
-                                     args.value("includeHidden", false), &truncated);
-              json list = json::array();
-              for (const auto& entry : entries) list.push_back(entry.toJson());
-              return ToolResult::data(json{{"files", list}, {"truncated", truncated}});
-            },
-            hints::kReads});
+  tools.add(ToolDef{
+    "file_list",
+    "List the files of the project (paths relative to the project root) with size and version. "
+    "Hidden entries are skipped unless includeHidden is set.",
+    json{{"type", "object"},
+         {"properties",
+          json{{"project", projectArgSchema()},
+               {"dir", pathSchema("Sub-folder to list; default is the project root.")},
+               {"recursive", json{{"type", "boolean"}, {"description", "Default true."}}},
+               {"includeHidden", json{{"type", "boolean"}, {"description", "Default false."}}}}},
+         {"additionalProperties", false}},
+    [&sessions](const json& args) {
+      auto& session = sessions.resolve(args);
+      bool truncated = false;
+      const auto entries =
+        session.files().list(args.value("dir", std::string(".")), args.value("recursive", true),
+                             args.value("includeHidden", false), &truncated);
+      json list = json::array();
+      for (const auto& entry : entries) list.push_back(entry.toJson());
+      return ToolResult::data(json{{"files", list}, {"truncated", truncated}});
+    },
+    hints::kReads,
+    output::object(json{{"files", output::list(output::object(json{{"path", output::string()},
+                                                                   {"size", output::integer()},
+                                                                   {"version", output::string()},
+                                                                   {"modified", output::string()}}))},
+                        {"truncated", output::boolean()}})});
 
   tools.add(ToolDef{
     "file_read",
@@ -72,7 +78,13 @@ void registerFileTools(ToolRegistry& tools, SessionManager& sessions)
                                                 args.value("startLine", 1), args.value("lineCount", 0));
       return ToolResult::data(content.toJson());
     },
-    hints::kReads});
+    hints::kReads,
+    output::object(json{{"path", output::string()},
+                        {"content", output::string()},
+                        {"version", output::string()},
+                        {"lineCount", output::integer()},
+                        {"startLine", output::integer()},
+                        {"truncated", output::boolean()}})});
 
   tools.add(ToolDef{
     "file_write",
@@ -121,7 +133,21 @@ void registerFileTools(ToolRegistry& tools, SessionManager& sessions)
       session.fileWritten(change);
       return ToolResult::data(change.toJson());
     },
-    hints::kEditsFiles});
+    hints::kEditsFiles,
+    // A conflict error has path, currentVersion and baseVersion.
+    output::object(
+      json{{"path", output::string()}},
+      json{{"version", output::string()},
+           {"previousVersion", output::string()},
+           {"created", output::boolean()},
+           {"size", output::integer()},
+           {"lineCount", output::integer()},
+           {"change", output::orNull(output::object(json{{"startLine", output::integer()},
+                                                         {"endLine", output::integer()},
+                                                         {"removedLines", output::integer()},
+                                                         {"addedLines", output::integer()}}))},
+           {"currentVersion", output::string()},
+           {"baseVersion", output::string()}})});
 
   tools.add(
     ToolDef{"file_rename", "Rename or move a project file (the target must not exist).",

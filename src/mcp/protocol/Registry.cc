@@ -90,6 +90,7 @@ json ToolRegistry::listJson() const
     json entry{
       {"name", tool.name}, {"description", tool.description}, {"inputSchema", tool.inputSchema}};
     if (tool.hints) entry["annotations"] = tool.hints->toJson();
+    if (!tool.outputSchema.is_null()) entry["outputSchema"] = tool.outputSchema;
     list.push_back(entry);
   }
   return list;
