@@ -44,6 +44,7 @@ void EvaluationLimit::install()
 void EvaluationLimit::prepare(const std::shared_ptr<AbstractNode>& root)
 {
   progress_report_prep(root, &onProgress, this);
+  nodes_ = progress_report_count;
 }
 
 void EvaluationLimit::check() const
@@ -60,9 +61,12 @@ void EvaluationLimit::onTick()
   }
 }
 
-void EvaluationLimit::onProgress(const std::shared_ptr<const AbstractNode>&, void *userdata, int)
+void EvaluationLimit::onProgress(const std::shared_ptr<const AbstractNode>&, void *userdata, int mark)
 {
-  static_cast<const EvaluationLimit *>(userdata)->check();
+  const auto *limit = static_cast<const EvaluationLimit *>(userdata);
+  limit->check();
+  // CGAL's unions count their own steps, which can go past the last node.
+  if (limit->nodes_ > 0) CallContext::reportProgress(std::min(mark, limit->nodes_), limit->nodes_);
 }
 
 }  // namespace mcp

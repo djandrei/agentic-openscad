@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "mcp/protocol/CallContext.h"
 #include "mcp/protocol/JsonRpc.h"
@@ -313,4 +314,40 @@ TEST_CASE("A cancellation that comes too late does not reach the next call", "[m
     canceller.join();
     REQUIRE(resultText(response) == "finished");
   }
+}
+
+TEST_CASE("Progress goes to requests with a token, rising and once a second", "[mcp][server][progress]")
+{
+  Fixture f;
+  f.initialize();
+  f.tools.add(
+    mcp::ToolDef{"count", "", json{{"type", "object"}}, [](const json&) {
+                   const auto start = std::chrono::steady_clock::now();
+                   while (std::chrono::steady_clock::now() - start < std::chrono::milliseconds(2300)) {
+                     const std::chrono::duration<double> t = std::chrono::steady_clock::now() - start;
+                     mcp::CallContext::reportProgress(t.count(), 3);
+                     mcp::CallContext::reportProgress(0.5, 3);  // never goes back
+                     std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                   }
+                   return mcp::ToolResult::text("");
+                 }});
+  std::vector<json> notes;
+  const auto collect = [&](const json& note) { notes.push_back(note); };
+  const json token = GENERATE(json("t"), json(12), json(nullptr));
+  json params{{"name", "count"}};
+  if (!token.is_null()) params["_meta"] = json{{"progressToken", token}};
+  const auto received = f.server.receive("a", f.request("tools/call", params).dump());
+  REQUIRE(received->wantsProgress() == !token.is_null());
+  REQUIRE(f.server.handle(*received, true, collect)->contains("result"));
+  if (token.is_null()) {
+    REQUIRE(notes.empty());
+    return;
+  }
+  REQUIRE(notes.size() == 2);
+  for (const auto& note : notes) {
+    REQUIRE(note["method"] == "notifications/progress");
+    REQUIRE(note["params"]["progressToken"] == token);
+    REQUIRE(note["params"]["total"] == 3);
+  }
+  REQUIRE(notes[1]["params"]["progress"] > notes[0]["params"]["progress"]);
 }

@@ -6,6 +6,7 @@
 #include <future>
 #include <map>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -410,4 +411,107 @@ TEST_CASE("HTTP transport cancels only the calls of the same token", "[mcp][http
   REQUIRE(response.wait_for(std::chrono::milliseconds(100)) == std::future_status::timeout);
   REQUIRE(post(transport.port(), cancel, a.value).result_int() == 202);
   REQUIRE(json::parse(response.get())["result"]["content"][0]["text"] == "cancelled");
+}
+
+namespace {
+
+// Reports rising progress until it is released.
+void addReporter(mcp::ToolRegistry& tools, std::atomic<bool>& released)
+{
+  tools.add(mcp::ToolDef{"report", "", json{{"type", "object"}}, [&released](const json&) {
+                           for (int i = 1; !released; ++i) {
+                             mcp::CallContext::reportProgress(i, 1000000);
+                             std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                           }
+                           return mcp::ToolResult::text("done");
+                         }});
+}
+
+const std::string kReport =
+  R"({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"report","_meta":{"progressToken":"p"}}})";
+
+std::vector<json> eventsOf(const std::string& body)
+{
+  std::vector<json> events;
+  std::istringstream in(body);
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.rfind("data: ", 0) == 0) events.push_back(json::parse(line.substr(6)));
+  }
+  return events;
+}
+
+}  // namespace
+
+TEST_CASE("HTTP transport streams progress and then the result", "[mcp][http][progress]")
+{
+  Fixture f;
+  std::atomic<bool> released{false};
+  addReporter(f.tools, released);
+  mcp::HttpTransport transport(f.server, f.options);
+  transport.start();
+  post(transport.port(), kInitialize, "secret");
+  auto streamed =
+    std::async(std::launch::async, [&] { return post(transport.port(), kReport, "secret"); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(2200));
+  released = true;
+  const auto response = streamed.get();
+  REQUIRE(response.result_int() == 200);
+  REQUIRE(response[http::field::content_type] == "text/event-stream");
+  const auto events = eventsOf(response.body());
+  REQUIRE(events.size() == 3);
+  REQUIRE(events[0]["method"] == "notifications/progress");
+  REQUIRE(events[0]["params"]["progressToken"] == "p");
+  REQUIRE(events[1]["params"]["progress"] > events[0]["params"]["progress"]);
+  REQUIRE(events[2]["id"] == 3);
+  REQUIRE(events[2]["result"]["content"][0]["text"] == "done");
+
+  // A call that ends before there is anything to report has a plain response.
+  const auto quick = post(transport.port(), kReport, "secret");
+  REQUIRE(quick[http::field::content_type] == "application/json");
+  REQUIRE(json::parse(quick.body())["id"] == 3);
+}
+
+TEST_CASE("HTTP transport does not stream to a client that cannot read it", "[mcp][http][progress]")
+{
+  Fixture f;
+  std::atomic<bool> released{false};
+  addReporter(f.tools, released);
+  mcp::HttpTransport transport(f.server, f.options);
+  transport.handle("POST", "/mcp", f.authHeaders(), kInitialize);
+  int events = 0;
+  auto headers = f.authHeaders();
+  headers["accept"] = "application/json";
+  auto call = std::async(std::launch::async, [&] {
+    return transport.handle("POST", "/mcp", headers, kReport, [&](const json&) { ++events; });
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+  released = true;
+  REQUIRE(call.get().contentType == "application/json");
+  REQUIRE(events == 0);
+}
+
+TEST_CASE("A client that leaves a stream does not disturb the next call", "[mcp][http][progress]")
+{
+  Fixture f;
+  std::atomic<bool> released{false};
+  addReporter(f.tools, released);
+  mcp::HttpTransport transport(f.server, f.options);
+  transport.start();
+  post(transport.port(), kInitialize, "secret");
+  {
+    net::io_context ioc;
+    tcp::socket leaving = connectTo(ioc, transport.port());
+    http::request<http::string_body> req{http::verb::post, "/mcp", 11};
+    req.set(http::field::accept, "text/event-stream");
+    req.set(http::field::authorization, "Bearer secret");
+    req.body() = kReport;
+    req.prepare_payload();
+    http::write(leaving, req);
+    char byte = 0;
+    leaving.read_some(net::buffer(&byte, 1));  // the stream has begun
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(2200));  // two more events to nobody
+  released = true;
+  REQUIRE(post(transport.port(), kReport, "secret").result_int() == 200);
 }

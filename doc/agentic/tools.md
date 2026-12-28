@@ -40,6 +40,19 @@ the geometry tree. One long step runs to its end first, so a `minkowski()` or
 the conversion of a very detailed mesh can take much longer than the limit.
 Where a hard limit is needed, end the process.
 
+## Progress
+
+A client that puts a `progressToken` in a request's `_meta` gets
+`notifications/progress` while the geometry of a `preview`, `render` or dump
+is evaluated: the number of finished nodes and their total, at most once a
+second. Nodes take different amounts of time, so this is not a share of the
+time. The script itself, which runs first, has no known total and reports
+nothing.
+
+Over HTTP the reply becomes a `text/event-stream` with the notifications and
+then the result, if the client accepts that type and the call lasts long
+enough to report something. Otherwise it is one JSON body.
+
 ## Project and session
 
 ### `version`

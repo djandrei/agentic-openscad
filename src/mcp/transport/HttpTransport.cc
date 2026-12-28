@@ -4,6 +4,8 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <iomanip>
 #include <list>
 #include <map>
@@ -223,8 +225,36 @@ public:
     for (const auto& field : req) {
       headers[toLower(std::string(field.name_string()))] = std::string(field.value());
     }
-    const Response result =
-      owner->handle(std::string(req.method_string()), std::string(req.target()), headers, req.body());
+    bool streaming = false;
+    EventWriter writeEvent;
+    // Older clients do not know the chunks a stream is sent in.
+    if (req.version() >= 11) {
+      writeEvent = [&](const nlohmann::json& message) {
+        connection.expireAfter(options.ioTimeout);
+        if (!streaming) {
+          streaming = true;
+          http::response<http::empty_body> head{http::status::ok, req.version()};
+          head.set(http::field::server, "agentic-openscad");
+          head.set(http::field::content_type, "text/event-stream");
+          head.set(http::field::cache_control, "no-cache");
+          head.keep_alive(false);
+          head.chunked(true);
+          http::response_serializer<http::empty_body> serializer{head};
+          http::write_header(connection.socket, serializer, ec);
+        }
+        const std::string event = "event: message\ndata: " + jsonrpc::serialize(message) + "\n\n";
+        // A client that has gone does not end the call.
+        if (!ec) net::write(connection.socket, http::make_chunk(net::buffer(event)), ec);
+        connection.neverExpire();
+      };
+    }
+    const Response result = owner->handle(std::string(req.method_string()), std::string(req.target()),
+                                          headers, req.body(), writeEvent);
+    if (streaming) {
+      connection.expireAfter(options.ioTimeout);
+      if (!ec) net::write(connection.socket, http::make_chunk_last(), ec);
+      return;
+    }
 
     http::response<http::string_body> res{static_cast<http::status>(result.status), req.version()};
     res.set(http::field::server, "agentic-openscad");
@@ -310,7 +340,7 @@ std::string HttpTransport::url() const
 
 HttpTransport::Response HttpTransport::handle(const std::string& method, const std::string& target,
                                               const std::map<std::string, std::string>& headers,
-                                              const std::string& body)
+                                              const std::string& body, const EventWriter& writeEvent)
 {
   const std::string path = target.substr(0, target.find('?'));
   if (path != impl_->options.path) return errorResponse(404, "Not found");
@@ -363,10 +393,52 @@ HttpTransport::Response HttpTransport::handle(const std::string& method, const s
 
   std::optional<nlohmann::json> response;
   bool ran = false;
-  impl_->executor([&] {
-    response = impl_->server.handle(*received, true);
-    ran = true;
-  });
+  const auto accept = headers.find("accept");
+  if (writeEvent && received->wantsProgress() && accept != headers.end() &&
+      accept->second.find("text/event-stream") != std::string::npos) {
+    // The call waits on a thread of its own, so that this one can write the
+    // events while it runs and a slow client does not hold it up.
+    std::mutex mutex;
+    std::condition_variable ready;
+    std::deque<nlohmann::json> events;
+    bool done = false;
+    std::thread caller([&] {
+      impl_->executor([&] {
+        response = impl_->server.handle(*received, true, [&](const nlohmann::json& note) {
+          const std::lock_guard<std::mutex> lock(mutex);
+          events.push_back(note);
+          ready.notify_one();
+        });
+        ran = true;
+      });
+      const std::lock_guard<std::mutex> lock(mutex);
+      done = true;
+      ready.notify_one();
+    });
+    bool streamed = false;
+    std::unique_lock<std::mutex> lock(mutex);
+    while (true) {
+      ready.wait(lock, [&] { return done || !events.empty(); });
+      if (events.empty()) break;
+      const nlohmann::json event = std::move(events.front());
+      events.pop_front();
+      lock.unlock();
+      writeEvent(event);
+      streamed = true;
+      lock.lock();
+    }
+    lock.unlock();
+    caller.join();
+    if (streamed) {
+      if (response) writeEvent(*response);
+      return {200, "text/event-stream", "", {}};
+    }
+  } else {
+    impl_->executor([&] {
+      response = impl_->server.handle(*received, true);
+      ran = true;
+    });
+  }
   if (!ran) return errorResponse(503, "The server is stopping");
   if (!response) return {202, "application/json", "", {}};
   return jsonResponse(200, jsonrpc::serialize(*response));

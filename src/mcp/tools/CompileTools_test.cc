@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "core/Builtins.h"
 #include "core/parsersettings.h"
@@ -262,4 +263,30 @@ TEST_CASE("A client can cancel a compile", "[mcp][compile][cancel]")
   const json next = f.compile("render", "next.scad", "cube(3);\n");
   REQUIRE(next["ok"] == true);
   REQUIRE(next["cancelled"] == false);
+}
+
+TEST_CASE("A long render reports its progress in nodes", "[mcp][compile][progress]")
+{
+  Fixture f;
+  f.call("file_write",
+         json{{"path", "slow.scad"},
+              {"content",
+               "for (i = [0:2999]) translate([i * 30, 0, 0]) sphere(10 + i / 1000, $fn = 300);\n"}});
+  const json call{{"jsonrpc", "2.0"},
+                  {"id", 9},
+                  {"method", "tools/call"},
+                  {"params", json{{"name", "render"},
+                                  {"arguments", json{{"file", "slow.scad"}, {"timeoutSeconds", 4}}},
+                                  {"_meta", json{{"progressToken", 1}}}}}};
+  const auto received = f.server.receive("", call.dump());
+  std::vector<json> notes;
+  f.server.handle(*received, true, [&](const json& note) { notes.push_back(note["params"]); });
+  REQUIRE(notes.size() >= 2);
+  double last = 0;
+  for (const auto& note : notes) {
+    REQUIRE(note["progress"] > last);
+    REQUIRE(note["progress"] <= note["total"]);
+    REQUIRE(note["total"] >= 6000);  // 3000 spheres and as many transforms
+    last = note["progress"];
+  }
 }

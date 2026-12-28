@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -28,6 +29,9 @@ struct HttpOptions {
 std::string generateToken(size_t bytes = 16);
 
 // MCP Streamable HTTP transport (POST only; no server-initiated SSE stream).
+// A call whose client asked for progress and accepts text/event-stream is
+// answered with a stream once there is progress to report, all others with
+// one JSON body.
 // Binds to the loopback address, validates the Origin header against
 // localhost to block DNS-rebinding, and requires `Authorization: Bearer
 // <token>`. Every connection has its own thread, so a request is received and
@@ -42,6 +46,9 @@ public:
     std::string body;
     std::map<std::string, std::string> headers;
   };
+
+  // Sends one JSON-RPC message as an event of a streamed response.
+  using EventWriter = std::function<void(const nlohmann::json& message)>;
 
   HttpTransport(Server& server, HttpOptions options, Executor executor = serialExecutor());
   ~HttpTransport();
@@ -59,8 +66,11 @@ public:
 
   // Handles one HTTP request without a socket. Header names must be lowercase.
   // Public so the protocol-level behaviour is unit-testable. Thread-safe.
+  // With `writeEvent` the response may be streamed: when it was called, the
+  // whole response went through it and the returned one is to be ignored.
   Response handle(const std::string& method, const std::string& target,
-                  const std::map<std::string, std::string>& headers, const std::string& body);
+                  const std::map<std::string, std::string>& headers, const std::string& body,
+                  const EventWriter& writeEvent = nullptr);
 
 private:
   // More calls than this waiting or running are refused with 503, and more

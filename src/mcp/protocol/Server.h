@@ -31,6 +31,9 @@ public:
   ReceivedMessage& operator=(ReceivedMessage&&) = delete;
   ~ReceivedMessage();
 
+  // True if a request in it carries a progress token.
+  bool wantsProgress() const;
+
 private:
   friend class Server;
   struct Item {
@@ -73,7 +76,10 @@ public:
   // Handles a received message. A request that was cancelled before it started
   // is not carried out. When `answerCancelled` is false, cancelled requests get
   // no response, as MCP asks; HTTP has to answer every request.
-  std::optional<json> handle(const ReceivedMessage& received, bool answerCancelled);
+  // Notifications about the requests' progress go to `notify`, on the calling
+  // thread, for the requests that carry a progress token.
+  std::optional<json> handle(const ReceivedMessage& received, bool answerCancelled,
+                             const NotificationSink& notify = nullptr);
 
   // Parses and handles one message. Returns the response to send, or nullopt
   // when nothing must be sent (notifications).
@@ -95,7 +101,8 @@ public:
 
 private:
   std::optional<json> handleSingle(const json& message, const CallTracker::Flag& cancelled = nullptr,
-                                   bool answerCancelled = true);
+                                   bool answerCancelled = true,
+                                   const NotificationSink& notify = nullptr);
   json dispatch(const json& id, const std::string& method, const json& params);
   json onInitialize(const json& params);
   json onToolsCall(const json& params);

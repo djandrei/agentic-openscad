@@ -127,7 +127,7 @@ checked (see `client-setup.md`).
 ## Not done
 
 - Packaging (AppImage and other installers) is unchanged from upstream.
-- SSE streaming of notifications over HTTP is not implemented; every tool
-  works without it.
+- Over HTTP the server sends notifications only as part of a call's reply;
+  there is no separate SSE stream (GET). Every tool works without it.
 - One long step of a compile, such as a `minkowski()`, cannot be interrupted by
   `timeoutSeconds` or by cancelling the call (see `tools.md`).

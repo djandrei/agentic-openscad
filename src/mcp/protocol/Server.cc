@@ -23,6 +23,18 @@ struct RpcFailure {
 
 const char *const kCancelledEarly = "cancelled by the client before it started";
 
+// The token under which the client wants to hear about a request's progress,
+// or null.
+json progressToken(const json& message)
+{
+  const json *value = &message;
+  for (const char *key : {"params", "_meta", "progressToken"}) {
+    if (!value->is_object() || !value->contains(key)) return nullptr;
+    value = &(*value)[key];
+  }
+  return value->is_string() || value->is_number_integer() ? *value : json(nullptr);
+}
+
 [[noreturn]] void fail(int code, const std::string& message, json data = nullptr)
 {
   throw RpcFailure{{code, message, std::move(data)}};
@@ -35,6 +47,12 @@ ReceivedMessage::~ReceivedMessage()
   for (const auto& item : items_) {
     if (item.cancelled) tracker_.remove(client_, item.message["id"], item.cancelled);
   }
+}
+
+bool ReceivedMessage::wantsProgress() const
+{
+  return std::any_of(items_.begin(), items_.end(),
+                     [](const Item& item) { return !progressToken(item.message).is_null(); });
 }
 
 Server::Server(ServerInfo info, ToolRegistry& tools, ResourceRegistry& resources,
@@ -97,12 +115,13 @@ std::optional<ReceivedMessage> Server::receive(const std::string& client, const 
   return received;
 }
 
-std::optional<json> Server::handle(const ReceivedMessage& received, bool answerCancelled)
+std::optional<json> Server::handle(const ReceivedMessage& received, bool answerCancelled,
+                                   const NotificationSink& notify)
 {
   if (received.error_) return jsonrpc::makeError(nullptr, *received.error_);
   json responses = json::array();
   for (const auto& item : received.items_) {
-    if (auto response = handleSingle(item.message, item.cancelled, answerCancelled)) {
+    if (auto response = handleSingle(item.message, item.cancelled, answerCancelled, notify)) {
       responses.push_back(std::move(*response));
     }
   }
@@ -131,7 +150,7 @@ std::optional<json> Server::handleMessage(const json& message)
 }
 
 std::optional<json> Server::handleSingle(const json& message, const CallTracker::Flag& cancelled,
-                                         bool answerCancelled)
+                                         bool answerCancelled, const NotificationSink& notify)
 {
   if (!message.is_object() || !message.contains("method")) {
     // A response from the client (to a server request). We send none, so ignore.
@@ -157,7 +176,15 @@ std::optional<json> Server::handleSingle(const json& message, const CallTracker:
     }
     return jsonrpc::makeError(id, {jsonrpc::kInvalidRequest, kCancelledEarly});
   }
-  const CallContext context(cancelled);
+  CallContext::ProgressSink progress;
+  const json token = progressToken(message);
+  if (notify && !token.is_null()) {
+    progress = [&notify, &token](double done, double total) {
+      notify(jsonrpc::makeNotification(
+        "notifications/progress", json{{"progressToken", token}, {"progress", done}, {"total", total}}));
+    };
+  }
+  const CallContext context(cancelled, std::move(progress));
   try {
     json result = dispatch(id, method, params);
     if (cancelled && *cancelled && !answerCancelled) return std::nullopt;

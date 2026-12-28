@@ -57,7 +57,9 @@ int StdioTransport::run()
     messages.pop_front();
     lock.unlock();
     std::optional<nlohmann::json> response;
-    executor_([&] { response = server_.handle(message, false); });
+    executor_([&] {
+      response = server_.handle(message, false, [this](const nlohmann::json& note) { send(note); });
+    });
     if (response) send(*response);
   }
   reader.join();

@@ -39,6 +39,7 @@ private:
   Clock::time_point deadline_;
   const std::atomic<bool> *cancelled_;
   unsigned ticks_ = 0;
+  int nodes_ = 0;  // of the prepared tree
 };
 
 }  // namespace mcp

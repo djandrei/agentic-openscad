@@ -31,6 +31,7 @@ class StdioClient:
         self.proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, text=True, bufsize=1)
         self.next_id = 1
+        self.notifications = []
 
     def request(self, method, params=None):
         msg = {"jsonrpc": "2.0", "id": self.next_id, "method": method}
@@ -39,11 +40,15 @@ class StdioClient:
         self.next_id += 1
         self.proc.stdin.write(json.dumps(msg) + "\n")
         self.proc.stdin.flush()
-        line = self.proc.stdout.readline()
-        if not line:
-            err = self.proc.stderr.read()
-            raise McpError("server closed stdout; stderr:\n" + err)
-        return json.loads(line)
+        while True:
+            line = self.proc.stdout.readline()
+            if not line:
+                err = self.proc.stderr.read()
+                raise McpError("server closed stdout; stderr:\n" + err)
+            reply = json.loads(line)
+            if "id" in reply:
+                return reply
+            self.notifications.append(reply)
 
     def request_and_cancel(self, method, params, delay):
         """Sends a request and cancels it after `delay` seconds. MCP servers do
@@ -80,6 +85,7 @@ class HttpClient:
         self.url = url
         self.token = token
         self.next_id = 1
+        self.notifications = []
 
     def _post(self, msg):
         data = json.dumps(msg).encode()
@@ -90,6 +96,11 @@ class HttpClient:
             req.add_header("Authorization", "Bearer " + self.token)
         with urllib.request.urlopen(req, timeout=120) as resp:
             body = resp.read()
+            if resp.headers.get("Content-Type") == "text/event-stream":
+                messages = [json.loads(line[6:]) for line in body.decode().splitlines()
+                            if line.startswith("data: ")]
+                self.notifications += messages[:-1]
+                return messages[-1]
             return json.loads(body) if body else None
 
     def request(self, method, params=None):
@@ -239,6 +250,14 @@ def run_scenario(client, project_dir, expect_mode=None):
     s.check(time.time() - began < 10, "a client can cancel a slow script")
     s.check(reply is None or reply["result"]["structuredContent"]["cancelled"] is True,
             "a cancelled call says so over HTTP and is not answered over stdio")
+    s.tool_ok("file_write", project=project, path="slow.scad",
+              content="for (i = [0:2999]) translate([i * 30, 0, 0]) sphere(10 + i / 1000, $fn = 300);\n")
+    client.notifications.clear()
+    client.request("tools/call", {"name": "render", "_meta": {"progressToken": "p1"}, "arguments": {
+        "project": project, "file": "slow.scad", "timeoutSeconds": 3}})
+    steps = [n["params"]["progress"] for n in client.notifications
+             if n["method"] == "notifications/progress" and n["params"]["progressToken"] == "p1"]
+    s.check(len(steps) >= 1 and steps == sorted(set(steps)), "a long render reports rising progress")
     s.tool_ok("file_delete", project=project, path="slow.scad")
     # Later captures draw the last compiled file.
     s.tool_ok("preview", project=project)
