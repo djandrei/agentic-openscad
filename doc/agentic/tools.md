@@ -265,17 +265,32 @@ Statistics of the last rendered geometry (call render first): dimension, boundin
 
 ### `printability_check`
 
-Measure what matters for 3D printing in the last rendered geometry (call render first), built upwards along Z with its lowest point on the bed: the area touching the bed and the overhangs, surfaces that lean out from the vertical by more than overhangAngle, with their position. Bridges between two supports are reported as overhangs too. Lengths in mm, areas in mm2.
+Measure what matters for 3D printing in the last rendered geometry (call render first), built upwards along Z with its lowest point on the bed: the area touching the bed, the overhangs, surfaces that lean out from the vertical by more than overhangAngle (bridges between two supports included), and walls thinner than minWall. Walls are measured at 20000 points spread over the surface, so a small thin spot can be missed. Lengths in mm, areas in mm2.
 
 | argument | type | description |
 |---|---|---|
+| `minWall` | number | Report walls thinner than this. Default 0.8. |
 | `overhangAngle` | number | Degrees a surface may lean out from the vertical (0 = wall, 90 = flat ceiling) before it is reported. Default 45. |
+| `timeoutSeconds` | number | Default 60. |
 
-The reply has `bedContactArea` and `overhangs`: the total `area`, the number
-of connected `regions` and the 20 `largest`, each with `area`,
-`steepestAngle` and `boundingBox`. The model must be 3D and closed
-(`manifold: true` in `geometry_info`). It is measured as it stands: rotate it
-in the script to check another orientation.
+The reply has:
+
+- `bedContactArea`.
+- `overhangs`: the total `area`, the number of connected `regions` and the 20
+  `largest`, each with `area`, `steepestAngle` and `boundingBox`.
+- `walls`: the `thinnest` wall measured, with its `thickness` and `position`,
+  whether or not it is below the limit; and what is below it: `thinArea`, the
+  number of `regions` and the 20 `largest`. The two sides of a wall are
+  separate regions. Areas are estimates: each point stands for
+  `areaPerSample`, and a thin spot smaller than that can be missed.
+
+A wall is measured straight inwards from one side to the other, where the two
+sides face away from each other within 30 degrees, so ordinary edges are not
+reported. Knife edges are. A wall less than 1 % under the limit is accepted,
+since round walls are made of flat facets.
+
+The model must be 3D and closed (`manifold: true` in `geometry_info`). It is
+measured as it stands: rotate it in the script to check another orientation.
 
 ### `export`
 

@@ -14,6 +14,9 @@ struct Options {
   // Degrees a surface may lean out from the vertical: 0 is a wall, 90 a flat
   // ceiling.
   double overhangAngle = 45;
+  // Walls thinner than this (mm) are reported.
+  double minWall = 0.8;
+  double timeoutSeconds = 60;
 };
 
 // Checks a closed 3D geometry, built upwards along Z with its lowest point on

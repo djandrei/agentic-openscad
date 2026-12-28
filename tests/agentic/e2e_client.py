@@ -275,7 +275,8 @@ def run_scenario(client, project_dir, expect_mode=None):
     s.check(info.get("manifold") is True, "geometry_info reports the cube as manifold")
     printable = s.tool_ok("printability_check", project=project)
     s.check(abs(printable.get("bedContactArea", 0) - 400) < 1e-6
-            and printable.get("overhangs", {}).get("regions") == 0, "printability_check passes the cube")
+            and printable.get("overhangs", {}).get("regions") == 0
+            and printable.get("walls", {}).get("regions") == 0, "printability_check passes the cube")
 
     camera = s.tool_ok("camera_set", project=project, preset="diagonal")
     s.check(camera.get("vpr") == [55, 0, 25], "camera_set diagonal reports vpr [55, 0, 25]")

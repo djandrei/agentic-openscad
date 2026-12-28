@@ -8,6 +8,7 @@
 
 #include "core/Builtins.h"
 #include "core/parsersettings.h"
+#include "mcp/engine/PrintEngine.h"
 #include "mcp/protocol/Registry.h"
 #include "mcp/protocol/Server.h"
 #include "mcp/session/EngineSession.h"
@@ -156,6 +157,72 @@ TEST_CASE("printability_check applies the angle limit to slopes", "[mcp][print]"
   const json sphere = f.check("sphere(10, $fn = 600);\n");
   REQUIRE(sphere["overhangs"]["area"].get<double>() ==
           Approx(2 * kPi * 100 * (1 - std::sqrt(0.5))).epsilon(0.02));
+}
+
+TEST_CASE("printability_check measures the thickness of plates and tubes", "[mcp][print]")
+{
+  Fixture f;
+  const double wall = GENERATE(0.5, 0.8, 2.0);
+  const std::string t = std::to_string(wall);
+  const auto script =
+    GENERATE_COPY("cube([40, 30, " + t + "]);\n", "rotate([30, 40, 50]) cube([40, 30, " + t + "]);\n",
+                  "difference() { cylinder(h = 20, r = 10, $fn = 120); translate([0, 0, -1])\n"
+                  "  cylinder(h = 22, r = 10 - " +
+                    t + ", $fn = 120); }\n");
+  INFO(script);
+  const json walls = f.check(script)["walls"];
+  REQUIRE(walls["thinnest"]["thickness"].get<double>() == Approx(wall).epsilon(0.01));
+  // A wall of exactly the limit is not too thin.
+  if (wall < 0.8) {
+    REQUIRE(walls["regions"] == 2);  // its two sides
+    REQUIRE(walls["largest"][0]["thickness"].get<double>() == Approx(wall).epsilon(0.01));
+  } else {
+    REQUIRE(walls["regions"] == 0);
+    REQUIRE(walls["thinArea"] == 0);
+  }
+}
+
+TEST_CASE("printability_check estimates the area and place of a thin wall", "[mcp][print]")
+{
+  Fixture f;
+  // A fin 0.4 mm thick and 6 x 5 mm wide on a large block.
+  const std::string script = "cube([60, 60, 20]);\ntranslate([30, 20, 19]) cube([0.4, 6, 6]);\n";
+  const json walls = f.check(script)["walls"];
+  REQUIRE(walls["thinnest"]["thickness"].get<double>() == Approx(0.4));
+  REQUIRE(walls["regions"] == 2);
+  REQUIRE(walls["thinArea"].get<double>() == Approx(60).epsilon(0.1));
+  for (const auto& region : walls["largest"]) {
+    REQUIRE(region["boundingBox"]["min"][2] >= 20);
+    REQUIRE(region["boundingBox"]["min"][1] >= 20);
+    REQUIRE(region["boundingBox"]["max"][1] <= 26);
+  }
+  REQUIRE(f.ok("printability_check", json{{"minWall", 0.3}})["walls"]["regions"] == 0);
+  REQUIRE(f.check(script)["walls"] == walls);  // the same model gives the same numbers
+}
+
+TEST_CASE("printability_check does not take edges for thin walls", "[mcp][print]")
+{
+  Fixture f;
+  const auto wedge = [](const char *angle) {
+    return std::string(
+             "rotate([90, 0, 0]) linear_extrude(20) polygon([[0, 0], [30, 0], [30, 30 * tan(") +
+           angle + ")]]);\n";
+  };
+  REQUIRE(f.check(wedge("45"))["walls"]["regions"] == 0);
+  REQUIRE(f.check("sphere(10, $fn = 60);\n")["walls"]["regions"] == 0);
+  // A blade is thin, but only near its edge: up to 0.8 / tan(20) = 2.2 mm.
+  const json blade = f.check(wedge("20"))["walls"];
+  REQUIRE(blade["regions"] >= 1);
+  for (const auto& region : blade["largest"]) REQUIRE(region["boundingBox"]["max"][0] < 2.5);
+}
+
+TEST_CASE("printability_check stops when its time is up", "[mcp][print]")
+{
+  Fixture f;
+  f.render("cube(10);\n");
+  mcp::print::Options options;
+  options.timeoutSeconds = 0;
+  REQUIRE_THROWS_AS(f.sessions.current()->printability(options), mcp::ToolError);
 }
 
 TEST_CASE("printability_check refuses what it cannot measure", "[mcp][print]")
