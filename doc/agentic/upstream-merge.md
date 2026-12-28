@@ -46,11 +46,15 @@ points. Keep this list current whenever a hook is added or removed.
 | `src/openscad.cc` | `--classic` option; GUI branch runs `mcp::runViewerApp()` unless `--classic`; no-display branch runs headless | V0 |
 | `src/utils/printutils.{h,cc}` | `add_output_listener` / `remove_output_listener` and one call in `PRINT_NOCACHE` (structured message capture) | 3 |
 | `src/core/parsersettings.{h,cc}` | `add_librarydir_front` / `remove_librarydir` (project library folders on the search path) | 6 |
+| `src/core/EvaluationTick.h` | new file, fork-only: `evaluation_tick()`, which calls a handler when one is set and is empty without `ENABLE_MCP` | time limits |
+| `src/core/Expression.cc` | include, and one `evaluation_tick();` in each of `FunctionCall::evaluate`, `doForEach` and `LcForC::evaluate`. A new loop or call construct upstream needs one too | time limits |
+| `src/core/UserModule.cc` | include, and one `evaluation_tick();` in `UserModule::instantiate` | time limits |
 | `CMakeLists.txt` | `add_subdirectory(tests/agentic)` under `ENABLE_MCP` after the tests subdirectory | 8 |
 | `src/glview/OffscreenContextGLX.cc` | bug fix, not a hook: all offscreen contexts share one X connection (`sharedDisplay()`, opened on first use, never closed) and each context frees its own colormap, window and GLX context. Reconnecting per context made captures fail at random under load. A candidate for upstream; drop this row if upstream takes it | fix |
 | `README.md` | the "Agentic-OpenSCAD" section at the top | 8 |
 
-Source hooks are wrapped in `#ifdef ENABLE_MCP`; the CMake ones in
+Source hooks are wrapped in `#ifdef ENABLE_MCP` (`evaluation_tick()` inside its
+header); the CMake ones in
 `if(ENABLE_MCP)`. Since Stage V0 the classic GUI (`openscad_gui.cc`,
 `MainWindow`, `TabManager`, `ParameterWidget`) is untouched and only
 reachable with `--classic`; agent mode has its own window in

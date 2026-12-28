@@ -46,6 +46,7 @@
 #include "core/Assignment.h"
 #include "core/Context.h"
 #include "core/EvaluationSession.h"
+#include "core/EvaluationTick.h"
 #include "core/Parameters.h"
 #include "core/Value.h"
 #include "core/function.h"
@@ -608,6 +609,7 @@ Value FunctionCall::evaluate(const std::shared_ptr<const Context>& context) cons
   ContextHandle<Context> expression_context{Context::create<Context>(context)};
   const Expression *expression = this;
   while (true) {
+    evaluation_tick();
     try {
       auto result = simplify_function_body(expression, *expression_context);
       if (Value *value = std::get_if<Value>(&result)) {
@@ -880,6 +882,7 @@ static void doForEach(const AssignmentList& assignments, const Location& locatio
                       const std::function<void(size_t)> *pReserve = nullptr)
 {
   if (assignment_index >= assignments.size()) {
+    evaluation_tick();
     operation(context);
     return;
   }
@@ -981,6 +984,7 @@ Value LcForC::evaluate(const std::shared_ptr<const Context>& context) const
 
   unsigned int counter = 0;
   while (this->cond->evaluate(*currentContext).toBool()) {
+    evaluation_tick();
     output.emplace_back(this->expr->evaluate(*currentContext));
 
     if (counter++ == 1000000) {

@@ -1,6 +1,7 @@
 #include "mcp/tools/CompileTools.h"
 
 #include <catch2/catch_all.hpp>
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -188,4 +189,39 @@ TEST_CASE("log_get pages through messages", "[mcp][compile]")
   REQUIRE(page["lastSeq"].get<std::uint64_t>() > before);
   json rest = f.call("log_get", json{{"since", page["messages"][0]["seq"]}})["structuredContent"];
   REQUIRE(rest["messages"].size() >= 1);
+}
+
+// Each script needs far longer than its limit; the time measured includes the
+// way out of the evaluation.
+TEST_CASE("timeoutSeconds stops a running script", "[mcp][compile]")
+{
+  const auto [name, script] = GENERATE(table<std::string, std::string>({
+    {"function calls",
+     "function f(n) = n <= 0 ? 0 : 1 + f(n - 1);\n"
+     "x = [for (i = [0:9999]) for (j = [0:9999]) f(4)];\ncube(1);\n"},
+    {"loop without calls", "x = [for (i = [0:9999]) for (j = [0:9999]) if (i + j < 0) 1];\ncube(1);\n"},
+    {"C-style loops", "x = [for (k = [0:999]) [for (i = 0; i < 900000; i = i + 1) if (i < 0) 1]];\n"},
+    {"tail recursion", "function t(n) = n <= 0 ? 0 : t(n - 1);\nx = [for (i = [0:999]) t(900000)];\n"},
+    {"module recursion", "module m(n) { if (n > 0) { m(n - 1); m(n - 1); } }\nm(40);\n"},
+    {"module loop", "for (i = [0:9999]) for (j = [0:9999]) if (i + j < 0) cube(1);\n"},
+  }));
+  INFO(name);
+  Fixture f;
+  f.call("file_write", json{{"path", "slow.scad"}, {"content", script}});
+  f.compile("render", "good.scad", "cube(2);\n");
+
+  const auto started = std::chrono::steady_clock::now();
+  const json slow =
+    f.call("preview", json{{"file", "slow.scad"}, {"timeoutSeconds", 1}})["structuredContent"];
+  const std::chrono::duration<double> took = std::chrono::steady_clock::now() - started;
+  REQUIRE(slow["timedOut"] == true);
+  REQUIRE(slow["ok"] == false);
+  REQUIRE(Fixture::hasMessage(slow, "error", "timeout"));
+  REQUIRE(took.count() < 3);
+
+  // The process is fit for the next compile, and the model before is kept.
+  REQUIRE(f.call("status")["structuredContent"]["projects"][0]["lastFile"] == "good.scad");
+  const json next = f.compile("render", "next.scad", "function g(n) = n; cube(g(3));\n");
+  REQUIRE(next["ok"] == true);
+  REQUIRE(next["geometry"]["boundingBox"]["size"] == json::array({3, 3, 3}));
 }

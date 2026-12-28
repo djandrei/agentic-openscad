@@ -8,13 +8,22 @@
 
 #include "core/Tree.h"
 #include "core/customizer/ParameterObject.h"
+#include "core/progress.h"
 #include "geometry/Geometry.h"
 #include "mcp/engine/CompileEngine.h"
+#include "mcp/engine/EvaluationLimit.h"
 #include "mcp/engine/ParamEngine.h"
 #include "mcp/engine/ViewEngine.h"
 #include "mcp/protocol/Registry.h"
 
 namespace mcp {
+
+namespace {
+
+// Limit for fitting the camera to a model, which has no timeoutSeconds.
+constexpr double kCameraSeconds = 120;
+
+}  // namespace
 
 EngineSession::EngineSession(std::shared_ptr<Project> project) : ProjectSession(std::move(project))
 {
@@ -113,6 +122,7 @@ void EngineSession::ensureCompiled(CompileMode mode, double timeoutSeconds)
   request.mode = mode;
   request.timeoutSeconds = timeoutSeconds;
   const CompileOutcome outcome = compile(request);
+  if (outcome.timedOut) throw ProgressCancelException();
   if (!outcome.parsed || (mode == CompileMode::Render && !last_.geometry) ||
       (mode == CompileMode::Preview && !last_.rootNode)) {
     throw ToolError("the model does not compile; run preview or render and fix the errors first");
@@ -134,8 +144,13 @@ Camera EngineSession::effectiveCamera() const
   } else {
     // last_.geometry belongs to an earlier render here.
     if (!previewBox_) {
+      const EvaluationLimit limit(kCameraSeconds);
       const Tree tree(last_.rootNode, last_.documentPath);
-      previewBox_ = view::previewBoundingBox(tree, mode_ == "thrownTogether");
+      try {
+        previewBox_ = view::previewBoundingBox(tree, mode_ == "thrownTogether");
+      } catch (const ProgressCancelException&) {
+        throw ToolError("fitting the camera to the model took too long; set vpt and vpd instead");
+      }
     }
     camera.viewAll(*previewBox_);
   }
@@ -189,6 +204,17 @@ std::filesystem::path EngineSession::resolveCaptureTarget(const CaptureRequest& 
 }
 
 std::vector<view::CaptureImage> EngineSession::capture(const CaptureRequest& request)
+{
+  // Drawing a preview evaluates the model again where the caches do not help.
+  const EvaluationLimit limit(request.timeoutSeconds);
+  try {
+    return captureViews(request);
+  } catch (const ProgressCancelException&) {
+    throw ToolError("the capture was cancelled after its timeoutSeconds");
+  }
+}
+
+std::vector<view::CaptureImage> EngineSession::captureViews(const CaptureRequest& request)
 {
   const std::string mode = request.mode.empty() ? mode_ : request.mode;
   if (mode != "preview" && mode != "render" && mode != "thrownTogether") {

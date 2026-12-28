@@ -24,6 +24,7 @@
 #include "geometry/Geometry.h"
 #include "geometry/GeometryEvaluator.h"
 #include "glview/Camera.h"
+#include "mcp/engine/EvaluationLimit.h"
 #include "openscad.h"
 #include "utils/exceptions.h"
 #include "utils/printutils.h"
@@ -41,16 +42,10 @@ double millisSince(Clock::time_point start)
   return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
-struct Deadline {
-  Clock::time_point at;
-};
-
-// Progress callback: OpenSCAD calls it per node; throwing ProgressCancelException
-// aborts the evaluation cleanly, which is how timeouts are enforced.
-void progressCallback(const std::shared_ptr<const AbstractNode>&, void *userdata, int)
+void reportTimeout(EngineResult& result, double timeoutSeconds)
 {
-  const auto *deadline = static_cast<const Deadline *>(userdata);
-  if (Clock::now() > deadline->at) throw ProgressCancelException();
+  result.timedOut = true;
+  LOG(message_group::Error, "Evaluation cancelled after %1$.0f seconds (timeout)", timeoutSeconds);
 }
 
 // Restores the working directory on scope exit; the pipeline chdirs to the
@@ -88,7 +83,7 @@ EngineResult CompileEngine::run(const fs::path& file, CompileMode mode, double t
 {
   EngineResult result;
   const auto started = Clock::now();
-  Deadline deadline{started + std::chrono::milliseconds(static_cast<long long>(timeoutSeconds * 1000))};
+  EvaluationLimit limit(timeoutSeconds, started);
 
   std::string text;
   {
@@ -147,6 +142,10 @@ EngineResult CompileEngine::run(const fs::path& file, CompileMode mode, double t
     } catch (const HardWarningException&) {
       LOG("Execution aborted");
       return result;
+    } catch (const ProgressCancelException&) {
+      result.evaluateMs = millisSince(evaluateStart);
+      reportTimeout(result, timeoutSeconds);
+      return result;
     }
     if (absoluteRoot) {
       const Location *nextLocation = nullptr;
@@ -169,7 +168,7 @@ EngineResult CompileEngine::run(const fs::path& file, CompileMode mode, double t
 
   Tree tree(rootNode, parent.string());
   const auto geometryStart = Clock::now();
-  progress_report_prep(absoluteRoot, &progressCallback, &deadline);
+  limit.prepare(absoluteRoot);
   try {
     GeometryEvaluator geometryEvaluator(tree);
     if (mode == CompileMode::Preview) {
@@ -185,12 +184,10 @@ EngineResult CompileEngine::run(const fs::path& file, CompileMode mode, double t
       if (wantDumps) result.csgTree = tree.getString(*rootNode, "\t");
     }
   } catch (const ProgressCancelException&) {
-    result.timedOut = true;
-    LOG(message_group::Error, "Evaluation cancelled after %1$.0f seconds (timeout)", timeoutSeconds);
+    reportTimeout(result, timeoutSeconds);
   } catch (const HardWarningException&) {
     LOG("Execution aborted");
   }
-  progress_report_fin();
   result.geometryMs = millisSince(geometryStart);
   return result;
 }

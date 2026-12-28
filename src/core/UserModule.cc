@@ -37,6 +37,7 @@
 #include "core/Arguments.h"
 #include "core/Assignment.h"
 #include "core/Context.h"
+#include "core/EvaluationTick.h"
 #include "core/Expression.h"
 #include "core/ModuleInstantiation.h"
 #include "core/ScopeContext.h"
@@ -97,6 +98,7 @@ std::shared_ptr<AbstractNode> UserModule::instantiate(
     return nullptr;
   }
 
+  evaluation_tick();
   StaticModuleNameStack name{inst->name()};  // push on static stack, pop at end of method!
   ContextHandle<UserModuleContext> module_context{Context::create<UserModuleContext>(
     defining_context, this, inst->location(), Arguments(inst->arguments, context),

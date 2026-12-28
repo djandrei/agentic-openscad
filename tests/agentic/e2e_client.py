@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 
 
@@ -197,6 +198,15 @@ def run_scenario(client, project_dir, expect_mode=None):
     s.tool_ok("file_write", project=project, path="main.scad", content="cube(20);\n")
     clean = s.tool_ok("preview", project=project)
     s.check(clean.get("ok") and clean.get("errors") == 0 and clean.get("warnings") == 0, "clean preview is ok")
+
+    s.tool_ok("file_write", project=project, path="slow.scad",
+              content="x = [for (i = [0:9999]) for (j = [0:9999]) if (i + j < 0) 1];\ncube(1);\n")
+    began = time.time()
+    slow = s.tool_ok("preview", project=project, file="slow.scad", timeoutSeconds=1)
+    s.check(slow.get("timedOut") is True and time.time() - began < 10, "timeoutSeconds stops a slow script")
+    s.tool_ok("file_delete", project=project, path="slow.scad")
+    # Later captures draw the last compiled file.
+    s.tool_ok("preview", project=project)
 
     rendered = s.tool_ok("render", project=project)
     s.check(rendered.get("ok"), "render is ok")

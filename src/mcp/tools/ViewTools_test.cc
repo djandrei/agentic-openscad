@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <catch2/catch_all.hpp>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -544,3 +545,21 @@ TEST_CASE("view_capture keeps working while other X clients connect and disconne
   REQUIRE(failures == 0);
 }
 #endif
+
+// Drawing evaluates the model again, also when its compile timed out. Fails
+// before an OpenGL context is needed.
+TEST_CASE("view_capture keeps to its timeoutSeconds after a timed out preview", "[mcp][view]")
+{
+  Fixture f;
+  f.ok("file_write", json{{"path", "main.scad"},
+                          {"content", "for (i = [0:1999]) sphere(10 + i / 1000, $fn = 400);\n"}});
+  REQUIRE(f.ok("preview", json{{"timeoutSeconds", 1}})["timedOut"] == true);
+
+  const auto started = std::chrono::steady_clock::now();
+  const json captured = f.call("view_capture", json{{"timeoutSeconds", 1}});
+  const std::chrono::duration<double> took = std::chrono::steady_clock::now() - started;
+  REQUIRE(captured["isError"] == true);
+  REQUIRE(captured["content"][0]["text"].get<std::string>().find("timeoutSeconds") != std::string::npos);
+  REQUIRE(took.count() < 3);
+  REQUIRE(f.call("camera_get")["isError"] == false);
+}

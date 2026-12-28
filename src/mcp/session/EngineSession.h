@@ -69,6 +69,7 @@ public:
   nlohmann::json parameterSummary() const;
 
 private:
+  std::vector<view::CaptureImage> captureViews(const CaptureRequest& request);
   void ensureCompiled(CompileMode mode, double timeoutSeconds);
   // The camera with its target and distance fitted to the last compiled model
   // when it is a fitted one (viewall); camera_ itself keeps the request, so

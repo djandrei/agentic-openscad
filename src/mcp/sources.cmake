@@ -14,6 +14,7 @@ list(APPEND CORE_SOURCES
   src/mcp/docs/SearchIndex.cc
   src/mcp/engine/Base64.cc
   src/mcp/engine/CompileEngine.cc
+  src/mcp/engine/EvaluationLimit.cc
   src/mcp/engine/ParamEngine.cc
   src/mcp/engine/ViewEngine.cc
   src/mcp/headless/HeadlessMain.cc
