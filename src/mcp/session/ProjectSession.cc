@@ -39,6 +39,11 @@ nlohmann::json ProjectSession::geometryInfo()
   throw ToolError("this session has no geometry");
 }
 
+nlohmann::json ProjectSession::printability(const print::Options&)
+{
+  throw ToolError("this session has no geometry");
+}
+
 nlohmann::json ProjectSession::exportGeometry(const std::string&, const std::string&,
                                               const nlohmann::json&)
 {

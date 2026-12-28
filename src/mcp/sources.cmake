@@ -16,6 +16,7 @@ list(APPEND CORE_SOURCES
   src/mcp/engine/CompileEngine.cc
   src/mcp/engine/EvaluationLimit.cc
   src/mcp/engine/ParamEngine.cc
+  src/mcp/engine/PrintEngine.cc
   src/mcp/engine/ViewEngine.cc
   src/mcp/headless/HeadlessMain.cc
   src/mcp/library/Archive.cc
@@ -43,6 +44,7 @@ list(APPEND CORE_SOURCES
   src/mcp/tools/FileTools.cc
   src/mcp/tools/LibraryTools.cc
   src/mcp/tools/ParamTools.cc
+  src/mcp/tools/PrintTools.cc
   src/mcp/tools/ViewTools.cc
   src/mcp/transport/HttpTransport.cc
   src/mcp/transport/StdioTransport.cc

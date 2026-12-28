@@ -29,7 +29,9 @@ std::string serverInstructions()
          "shows every change, preview and render to the person watching. Use status to see the open "
          "projects, the run mode (gui or "
          "headless) and whether the user paused you. Typical loop: file_write, check, preview "
-         "(read the messages), view_capture to look at the model, render, geometry_info, export. "
+         "(read the messages), view_capture to look at the model, render, geometry_info, export (for 3D "
+         "printing, "
+         "printability_check first). "
          "docs_builtin/docs_search/docs_page answer OpenSCAD language questions; library_catalog and "
          "library_install add libraries; params_* drive the customizer. The OpenSCAD language itself "
          "is unchanged.";

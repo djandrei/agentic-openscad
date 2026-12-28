@@ -1,6 +1,6 @@
 # Agentic-OpenSCAD tool reference
 
-Generated from `tools/list` of `openscad --mcp-stdio` (40 tools). Arguments marked * are required. Every project-scoped tool accepts an optional `project` argument (the project folder); it defaults to the current project.
+Generated from `tools/list` of `openscad --mcp-stdio` (41 tools). Arguments marked * are required. Every project-scoped tool accepts an optional `project` argument (the project folder); it defaults to the current project.
 
 ## Hints for clients
 
@@ -11,7 +11,7 @@ replace an image.
 
 | Tools | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |
 |---|---|---|---|---|
-| `version` `status` `project_list` `project_info` `file_list` `file_read` `check` `preview` `render` `ast_dump` `csg_tree_dump` `csg_products_dump` `log_get` `camera_get` `geometry_info` `params_get` `params_presets_list` `library_installed` `library_files` `library_registry_list` `docs_search` `docs_page` `docs_builtin` `docs_status` | true | false | true | false |
+| `version` `status` `project_list` `project_info` `file_list` `file_read` `check` `preview` `render` `ast_dump` `csg_tree_dump` `csg_products_dump` `log_get` `camera_get` `geometry_info` `printability_check` `params_get` `params_presets_list` `library_installed` `library_files` `library_registry_list` `docs_search` `docs_page` `docs_builtin` `docs_status` | true | false | true | false |
 | `library_catalog` | true | false | true | true |
 | `project_open` `project_set` `camera_set` `view_options` `params_set` | false | false | true | false |
 | `export` `view_capture` `params_preset_save` `file_rename` `file_delete` `library_remove` | false | true | true | false |
@@ -262,6 +262,20 @@ Capture PNG images of the model from one or more views and return them as image 
 
 Statistics of the last rendered geometry (call render first): dimension, bounding box, facet and vertex counts, manifoldness, volume and surface area (3D) or area and contours (2D).
 
+
+### `printability_check`
+
+Measure what matters for 3D printing in the last rendered geometry (call render first), built upwards along Z with its lowest point on the bed: the area touching the bed and the overhangs, surfaces that lean out from the vertical by more than overhangAngle, with their position. Bridges between two supports are reported as overhangs too. Lengths in mm, areas in mm2.
+
+| argument | type | description |
+|---|---|---|
+| `overhangAngle` | number | Degrees a surface may lean out from the vertical (0 = wall, 90 = flat ceiling) before it is reported. Default 45. |
+
+The reply has `bedContactArea` and `overhangs`: the total `area`, the number
+of connected `regions` and the 20 `largest`, each with `area`,
+`steepestAngle` and `boundingBox`. The model must be 3D and closed
+(`manifold: true` in `geometry_info`). It is measured as it stands: rotate it
+in the script to check another orientation.
 
 ### `export`
 

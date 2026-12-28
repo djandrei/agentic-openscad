@@ -47,6 +47,7 @@ public:
   nlohmann::json viewOptionsSet(const nlohmann::json& spec) override;
   std::vector<view::CaptureImage> capture(const CaptureRequest& request) override;
   nlohmann::json geometryInfo() override;
+  nlohmann::json printability(const print::Options& options) override;
   nlohmann::json exportGeometry(const std::string& format, const std::string& path,
                                 const nlohmann::json& options) override;
   nlohmann::json paramsGet(const std::string& file) override;

@@ -8,6 +8,7 @@
 
 #include "json/json.hpp"
 #include "mcp/engine/CompileEngine.h"
+#include "mcp/engine/PrintEngine.h"
 #include "mcp/engine/ViewEngine.h"
 #include "mcp/session/FileStore.h"
 #include "mcp/session/MessageLog.h"
@@ -91,6 +92,7 @@ public:
   // Statistics of the last rendered geometry (render first).
   virtual nlohmann::json geometryInfo();
   // Writes the last rendered geometry to a file inside the project.
+  virtual nlohmann::json printability(const print::Options& options);
   virtual nlohmann::json exportGeometry(const std::string& format, const std::string& path,
                                         const nlohmann::json& options);
 

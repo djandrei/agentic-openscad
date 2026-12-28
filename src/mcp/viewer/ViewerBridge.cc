@@ -25,6 +25,7 @@
 #include "mcp/tools/FileTools.h"
 #include "mcp/tools/LibraryTools.h"
 #include "mcp/tools/ParamTools.h"
+#include "mcp/tools/PrintTools.h"
 #include "mcp/tools/ViewTools.h"
 #include "mcp/transport/TokenFile.h"
 #include "mcp/viewer/TokenDialog.h"
@@ -67,6 +68,7 @@ ViewerBridge::ViewerBridge(Options options, ViewerWindow *window)
   registerFileTools(tools_, sessions_);
   registerCompileTools(tools_, sessions_);
   registerViewTools(tools_, sessions_);
+  registerPrintTools(tools_, sessions_);
   registerParamTools(tools_, sessions_);
   registerLibraryTools(tools_, sessions_);
   registerDocsTools(tools_, sessions_);

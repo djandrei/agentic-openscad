@@ -273,6 +273,9 @@ def run_scenario(client, project_dir, expect_mode=None):
     s.check(abs(info.get("volume", 0) - 8000) < 1e-6, "geometry_info volume is 8000")
     s.check(abs(info.get("surfaceArea", 0) - 2400) < 1e-6, "geometry_info surface area is 2400")
     s.check(info.get("manifold") is True, "geometry_info reports the cube as manifold")
+    printable = s.tool_ok("printability_check", project=project)
+    s.check(abs(printable.get("bedContactArea", 0) - 400) < 1e-6
+            and printable.get("overhangs", {}).get("regions") == 0, "printability_check passes the cube")
 
     camera = s.tool_ok("camera_set", project=project, preset="diagonal")
     s.check(camera.get("vpr") == [55, 0, 25], "camera_set diagonal reports vpr [55, 0, 25]")

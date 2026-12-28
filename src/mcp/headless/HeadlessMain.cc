@@ -27,6 +27,7 @@
 #include "mcp/tools/FileTools.h"
 #include "mcp/tools/LibraryTools.h"
 #include "mcp/tools/ParamTools.h"
+#include "mcp/tools/PrintTools.h"
 #include "mcp/tools/ViewTools.h"
 #include "mcp/transport/HttpTransport.h"
 #include "mcp/transport/StdioTransport.h"
@@ -106,6 +107,7 @@ int runHeadless(const Options& options)
   registerFileTools(tools, sessions);
   registerCompileTools(tools, sessions);
   registerViewTools(tools, sessions);
+  registerPrintTools(tools, sessions);
   registerParamTools(tools, sessions);
   registerLibraryTools(tools, sessions);
   registerDocsTools(tools, sessions);

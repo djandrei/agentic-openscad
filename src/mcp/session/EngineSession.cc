@@ -278,6 +278,12 @@ nlohmann::json EngineSession::geometryInfo()
   return view::geometryInfo(last_.geometry);
 }
 
+nlohmann::json EngineSession::printability(const print::Options& options)
+{
+  if (!last_.geometry) throw ToolError("no rendered geometry: call render first");
+  return print::check(last_.geometry, options);
+}
+
 nlohmann::json EngineSession::exportGeometry(const std::string& format, const std::string& path,
                                              const nlohmann::json& options)
 {

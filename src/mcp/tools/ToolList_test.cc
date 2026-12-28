@@ -12,6 +12,7 @@
 #include "mcp/tools/FileTools.h"
 #include "mcp/tools/LibraryTools.h"
 #include "mcp/tools/ParamTools.h"
+#include "mcp/tools/PrintTools.h"
 #include "mcp/tools/ViewTools.h"
 
 using nlohmann::json;
@@ -30,6 +31,7 @@ struct AllTools {
     mcp::registerFileTools(tools, sessions);
     mcp::registerCompileTools(tools, sessions);
     mcp::registerViewTools(tools, sessions);
+    mcp::registerPrintTools(tools, sessions);
     mcp::registerParamTools(tools, sessions);
     mcp::registerLibraryTools(tools, sessions);
     mcp::registerDocsTools(tools, sessions);
@@ -93,7 +95,8 @@ TEST_CASE("The hints name the tools that write, destroy and use the network", "[
                                                                   "library_files",
                                                                   "library_registry_list",
                                                                   "docs_builtin",
-                                                                  "docs_status"});
+                                                                  "docs_status",
+                                                                  "printability_check"});
   REQUIRE(withHint(list, "destructiveHint") ==
           std::set<std::string>{"file_write", "file_rename", "file_delete", "export", "view_capture",
                                 "params_preset_save", "library_install", "library_remove"});
