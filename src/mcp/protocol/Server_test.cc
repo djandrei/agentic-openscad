@@ -1,8 +1,13 @@
 #include "mcp/protocol/Server.h"
 
+#include <atomic>
 #include <catch2/catch_all.hpp>
+#include <chrono>
+#include <optional>
 #include <string>
+#include <thread>
 
+#include "mcp/protocol/CallContext.h"
 #include "mcp/protocol/JsonRpc.h"
 #include "mcp/protocol/Registry.h"
 
@@ -186,4 +191,126 @@ TEST_CASE("Server forwards notifications to the sink", "[mcp][server]")
   REQUIRE(captured["method"] == "notifications/message");
   REQUIRE(captured["params"]["data"] == "hello");
   REQUIRE_FALSE(captured.contains("id"));
+}
+
+namespace {
+
+std::string cancelText(const json& id)
+{
+  return json{
+    {"jsonrpc", "2.0"}, {"method", "notifications/cancelled"}, {"params", json{{"requestId", id}}}}
+    .dump();
+}
+
+// A tool that runs until its call is cancelled, or for `ms` milliseconds.
+struct CancelFixture : Fixture {
+  std::atomic<int> started{0};
+
+  CancelFixture()
+  {
+    tools.add(mcp::ToolDef{"wait", "", json{{"type", "object"}}, [this](const json& args) {
+                             ++started;
+                             const auto end = std::chrono::steady_clock::now() +
+                                              std::chrono::milliseconds(args.value("ms", 10000));
+                             while (std::chrono::steady_clock::now() < end) {
+                               if (mcp::CallContext::isCancelled())
+                                 return mcp::ToolResult::text("cancelled");
+                             }
+                             return mcp::ToolResult::text("finished");
+                           }});
+    initialize();
+  }
+
+  std::string waitCall(const json& id, int ms = 10000)
+  {
+    return request("tools/call", json{{"name", "wait"}, {"arguments", json{{"ms", ms}}}}, id).dump();
+  }
+};
+
+std::string resultText(const std::optional<json>& response)
+{
+  REQUIRE(response.has_value());
+  return (*response)["result"]["content"][0]["text"];
+}
+
+}  // namespace
+
+TEST_CASE("A running call sees its cancellation", "[mcp][server][cancel]")
+{
+  CancelFixture f;
+  const auto received = f.server.receive("a", f.waitCall(7));
+  std::thread canceller([&] {
+    while (f.started == 0) std::this_thread::yield();
+    // Not this call: another client's, another id, and the same id as text.
+    REQUIRE_FALSE(f.server.receive("b", cancelText(7)).has_value());
+    f.server.receive("a", cancelText(8));
+    f.server.receive("a", cancelText("7"));
+    f.server.receive("a", R"({"jsonrpc":"2.0","method":"notifications/cancelled","params":[]})");
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    f.server.receive("a", cancelText(7));
+  });
+  const auto before = std::chrono::steady_clock::now();
+  const auto response = f.server.handle(*received, true);
+  canceller.join();
+  REQUIRE(std::chrono::steady_clock::now() - before >= std::chrono::milliseconds(50));
+  REQUIRE(resultText(response) == "cancelled");
+  REQUIRE_FALSE(mcp::CallContext::isCancelled());
+}
+
+TEST_CASE("A call cancelled while it waits is not carried out", "[mcp][server][cancel]")
+{
+  CancelFixture f;
+  const auto received = f.server.receive("a", f.waitCall(1));
+  f.server.receive("a", cancelText(1));
+
+  // HTTP has to answer, stdio does not.
+  const auto answer = f.server.handle(*received, true);
+  REQUIRE(resultText(answer).find("before it started") != std::string::npos);
+  REQUIRE((*answer)["result"]["isError"] == true);
+  REQUIRE_FALSE(f.server.handle(*received, false).has_value());
+  REQUIRE(f.started == 0);
+
+  const auto list = f.server.receive("a", f.request("tools/list", json::object(), 2).dump());
+  f.server.receive("a", cancelText(2));
+  REQUIRE(f.server.handle(*list, true)->contains("error"));
+}
+
+TEST_CASE("initialize cannot be cancelled", "[mcp][server][cancel]")
+{
+  Fixture f;
+  const auto received = f.server.receive("a", f.request("initialize").dump());
+  f.server.receive("a", cancelText(1));
+  REQUIRE(f.server.handle(*received, false)->contains("result"));
+}
+
+TEST_CASE("Only the cancelled request of a batch is dropped", "[mcp][server][cancel]")
+{
+  CancelFixture f;
+  const auto received =
+    f.server.receive("a", "[" + f.waitCall(1) + "," + f.request("ping", json::object(), 2).dump() + "]");
+  f.server.receive("a", cancelText(1));
+  const auto responses = f.server.handle(*received, false);
+  REQUIRE(responses->is_array());
+  REQUIRE(responses->size() == 1);
+  REQUIRE((*responses)[0]["id"] == 2);
+}
+
+TEST_CASE("A cancellation that comes too late does not reach the next call", "[mcp][server][cancel]")
+{
+  CancelFixture f;
+  for (int i = 0; i < 200; ++i) {
+    INFO(i);
+    f.started = 0;
+    const auto first = f.server.receive("a", f.waitCall(i, 1));
+    const auto second = f.server.receive("a", f.waitCall(1000 + i, 2));
+    std::thread canceller([&f, i] {
+      while (f.started == 0) std::this_thread::yield();
+      std::this_thread::sleep_for(std::chrono::microseconds(800 + i * 2));
+      f.server.receive("a", cancelText(i));
+    });
+    f.server.handle(*first, true);
+    const auto response = f.server.handle(*second, true);
+    canceller.join();
+    REQUIRE(resultText(response) == "finished");
+  }
 }

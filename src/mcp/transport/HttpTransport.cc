@@ -320,12 +320,17 @@ HttpTransport::Response HttpTransport::handle(const std::string& method, const s
     return errorResponse(403, "Origin not allowed");
   }
 
+  std::string client;
   if (impl_->options.tokens) {
     const std::string prefix = "Bearer ";
     const auto auth = headers.find("authorization");
-    const bool ok = auth != headers.end() && auth->second.compare(0, prefix.size(), prefix) == 0 &&
-                    impl_->options.tokens->authenticate(auth->second.substr(prefix.size()));
-    if (!ok) {
+    std::optional<int> tokenId;
+    if (auth != headers.end() && auth->second.compare(0, prefix.size(), prefix) == 0) {
+      tokenId = impl_->options.tokens->authenticate(auth->second.substr(prefix.size()));
+    }
+    if (tokenId) {
+      client = std::to_string(*tokenId);
+    } else {
       Response r = errorResponse(401, "Unauthorized: expected Authorization: Bearer <token>");
       r.headers["WWW-Authenticate"] = "Bearer";
       return r;
@@ -345,6 +350,9 @@ HttpTransport::Response HttpTransport::handle(const std::string& method, const s
     return r;
   }
 
+  const auto received = impl_->server.receive(client, body);
+  if (!received) return {202, "application/json", "", {}};
+
   struct CallCount {
     std::atomic<int>& calls;
     const int position;
@@ -356,7 +364,7 @@ HttpTransport::Response HttpTransport::handle(const std::string& method, const s
   std::optional<nlohmann::json> response;
   bool ran = false;
   impl_->executor([&] {
-    response = impl_->server.handleText(body);
+    response = impl_->server.handle(*received, true);
     ran = true;
   });
   if (!ran) return errorResponse(503, "The server is stopping");

@@ -24,6 +24,8 @@ list(APPEND CORE_SOURCES
   src/mcp/library/LibraryManager.cc
   src/mcp/library/Process.cc
   src/mcp/library/Registry.cc
+  src/mcp/protocol/CallContext.cc
+  src/mcp/protocol/CallTracker.cc
   src/mcp/protocol/JsonRpc.cc
   src/mcp/protocol/Registry.cc
   src/mcp/protocol/Schema.cc

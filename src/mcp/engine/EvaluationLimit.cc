@@ -7,6 +7,7 @@
 #include "core/EvaluationTick.h"
 #include "core/node.h"
 #include "core/progress.h"
+#include "mcp/protocol/CallContext.h"
 
 namespace mcp {
 
@@ -14,7 +15,8 @@ EvaluationLimit *EvaluationLimit::current_ = nullptr;
 
 EvaluationLimit::EvaluationLimit(double seconds, Clock::time_point start)
   : outer_(current_),
-    deadline_(start + std::chrono::milliseconds(static_cast<long long>(seconds * 1000)))
+    deadline_(start + std::chrono::milliseconds(static_cast<long long>(seconds * 1000))),
+    cancelled_(CallContext::cancelFlag())
 {
   if (outer_) deadline_ = std::min(deadline_, outer_->deadline_);
   install();
@@ -46,13 +48,16 @@ void EvaluationLimit::prepare(const std::shared_ptr<AbstractNode>& root)
 
 void EvaluationLimit::check() const
 {
-  if (Clock::now() > deadline_) throw ProgressCancelException();
+  if ((cancelled_ && *cancelled_) || Clock::now() > deadline_) throw ProgressCancelException();
 }
 
 void EvaluationLimit::onTick()
 {
   // Reading the clock costs more than a script's step, so not on every one.
-  if (++current_->ticks_ % 256 == 0) current_->check();
+  const auto *cancelled = current_->cancelled_;
+  if (++current_->ticks_ % 256 == 0 || (cancelled && cancelled->load(std::memory_order_relaxed))) {
+    current_->check();
+  }
 }
 
 void EvaluationLimit::onProgress(const std::shared_ptr<const AbstractNode>&, void *userdata, int)

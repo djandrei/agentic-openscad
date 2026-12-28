@@ -25,6 +25,7 @@
 #include "geometry/GeometryEvaluator.h"
 #include "glview/Camera.h"
 #include "mcp/engine/EvaluationLimit.h"
+#include "mcp/protocol/CallContext.h"
 #include "openscad.h"
 #include "utils/exceptions.h"
 #include "utils/printutils.h"
@@ -42,8 +43,13 @@ double millisSince(Clock::time_point start)
   return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
-void reportTimeout(EngineResult& result, double timeoutSeconds)
+void reportInterruption(EngineResult& result, double timeoutSeconds)
 {
+  if (CallContext::isCancelled()) {
+    result.cancelled = true;
+    LOG(message_group::Error, "Evaluation cancelled by the client");
+    return;
+  }
   result.timedOut = true;
   LOG(message_group::Error, "Evaluation cancelled after %1$.0f seconds (timeout)", timeoutSeconds);
 }
@@ -144,7 +150,7 @@ EngineResult CompileEngine::run(const fs::path& file, CompileMode mode, double t
       return result;
     } catch (const ProgressCancelException&) {
       result.evaluateMs = millisSince(evaluateStart);
-      reportTimeout(result, timeoutSeconds);
+      reportInterruption(result, timeoutSeconds);
       return result;
     }
     if (absoluteRoot) {
@@ -184,7 +190,7 @@ EngineResult CompileEngine::run(const fs::path& file, CompileMode mode, double t
       if (wantDumps) result.csgTree = tree.getString(*rootNode, "\t");
     }
   } catch (const ProgressCancelException&) {
-    reportTimeout(result, timeoutSeconds);
+    reportInterruption(result, timeoutSeconds);
   } catch (const HardWarningException&) {
     LOG("Execution aborted");
   }

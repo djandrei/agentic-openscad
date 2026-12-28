@@ -73,7 +73,8 @@ void ProjectSession::finishOutcome(CompileOutcome& outcome, std::uint64_t firstS
   const auto counts = MessageLog::count(outcome.messages);
   outcome.errors = counts.errors;
   outcome.warnings = counts.warnings;
-  outcome.ok = evaluatedWithoutError && outcome.parsed && outcome.errors == 0 && !outcome.timedOut;
+  outcome.ok = evaluatedWithoutError && outcome.parsed && outcome.errors == 0 && !outcome.timedOut &&
+               !outcome.cancelled;
 }
 
 }  // namespace mcp

@@ -22,9 +22,10 @@ struct CompileRequest {
 };
 
 struct CompileOutcome {
-  bool ok = false;      // parsed, evaluated, no errors, not timed out
+  bool ok = false;      // parsed, evaluated, no errors, not interrupted
   bool parsed = false;  // syntax was accepted
   bool timedOut = false;
+  bool cancelled = false;      // the client cancelled the call
   bool unsavedEditor = false;  // GUI: the editor text differed from disk and was compiled instead
   std::vector<LogMessage> messages;
   int errors = 0;

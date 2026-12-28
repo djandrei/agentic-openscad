@@ -14,6 +14,7 @@
 #include "mcp/engine/EvaluationLimit.h"
 #include "mcp/engine/ParamEngine.h"
 #include "mcp/engine/ViewEngine.h"
+#include "mcp/protocol/CallContext.h"
 #include "mcp/protocol/Registry.h"
 
 namespace mcp {
@@ -59,6 +60,7 @@ CompileOutcome EngineSession::compile(const CompileRequest& request)
   CompileOutcome outcome;
   outcome.parsed = result.parsed;
   outcome.timedOut = result.timedOut;
+  outcome.cancelled = result.cancelled;
   outcome.millis =
     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
   if (request.mode == CompileMode::Render) {
@@ -122,7 +124,7 @@ void EngineSession::ensureCompiled(CompileMode mode, double timeoutSeconds)
   request.mode = mode;
   request.timeoutSeconds = timeoutSeconds;
   const CompileOutcome outcome = compile(request);
-  if (outcome.timedOut) throw ProgressCancelException();
+  if (outcome.timedOut || outcome.cancelled) throw ProgressCancelException();
   if (!outcome.parsed || (mode == CompileMode::Render && !last_.geometry) ||
       (mode == CompileMode::Preview && !last_.rootNode)) {
     throw ToolError("the model does not compile; run preview or render and fix the errors first");
@@ -137,8 +139,8 @@ nlohmann::json EngineSession::cameraGet() const
 Camera EngineSession::effectiveCamera() const
 {
   Camera camera = camera_;
-  // A model whose evaluation timed out is not evaluated again for its box.
-  if (!camera.viewall || !last_.rootNode || last_.timedOut) return camera;
+  // A model whose evaluation was interrupted is not evaluated again for its box.
+  if (!camera.viewall || !last_.rootNode || last_.interrupted()) return camera;
   if (lastMode_ == CompileMode::Render) {
     if (last_.geometry) camera.viewAll(last_.geometry->getBoundingBox());
   } else {
@@ -210,7 +212,8 @@ std::vector<view::CaptureImage> EngineSession::capture(const CaptureRequest& req
   try {
     return captureViews(request);
   } catch (const ProgressCancelException&) {
-    throw ToolError("the capture was cancelled after its timeoutSeconds");
+    throw ToolError(CallContext::isCancelled() ? "the capture was cancelled by the client"
+                                               : "the capture was cancelled after its timeoutSeconds");
   }
 }
 

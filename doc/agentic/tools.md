@@ -19,16 +19,26 @@ replace an image.
 | `library_install` | false | true | false | true |
 | `library_registry_add` `docs_update` | false | false | false | true |
 
-## Time limits
+## Time limits and cancelling
 
 `timeoutSeconds` covers the script, the geometry and, for `view_capture`,
 drawing the model. A compile that runs out of time reports `timedOut: true`
 and an error message; a capture fails.
 
-The limit is checked between steps: function calls, loop iterations and
-nodes of the geometry tree. One long step runs to its end first, so a
-`minkowski()` or the conversion of a very detailed mesh can take much longer
-than the limit. Where a hard limit is needed, end the process.
+A client can also stop a call with `notifications/cancelled`. Over HTTP it
+sends that on a second connection, with the token the call was made with.
+
+- A compile stops and reports `cancelled: true`; a capture fails. The next
+  call can follow at once.
+- A call that still waits for its turn is not carried out.
+- Other calls, such as a file write or a download, run to their end.
+- Over stdio a cancelled call gets no reply, as MCP asks. Over HTTP every
+  request gets one. Closing the connection does not cancel a call.
+
+Both are checked between steps: function calls, loop iterations and nodes of
+the geometry tree. One long step runs to its end first, so a `minkowski()` or
+the conversion of a very detailed mesh can take much longer than the limit.
+Where a hard limit is needed, end the process.
 
 ## Project and session
 
@@ -136,7 +146,7 @@ Evaluate a file the way F5 does: parse, run the script and build the CSG tree. R
 | argument | type | description |
 |---|---|---|
 | `file` | string | File to compile, relative to the project root. Defaults to the project's main file. |
-| `timeoutSeconds` | number | Seconds before evaluation is cancelled. Default 120. See [Time limits](#time-limits). |
+| `timeoutSeconds` | number | Seconds before evaluation is cancelled. Default 120. See [Time limits and cancelling](#time-limits-and-cancelling). |
 
 ### `render`
 
@@ -145,7 +155,7 @@ Evaluate a file the way F6 does: full geometry evaluation. Slower than preview b
 | argument | type | description |
 |---|---|---|
 | `file` | string | File to compile, relative to the project root. Defaults to the project's main file. |
-| `timeoutSeconds` | number | Seconds before evaluation is cancelled. Default 120. See [Time limits](#time-limits). |
+| `timeoutSeconds` | number | Seconds before evaluation is cancelled. Default 120. See [Time limits and cancelling](#time-limits-and-cancelling). |
 
 ### `ast_dump`
 
@@ -162,7 +172,7 @@ Evaluate a file and return the resulting CSG tree (the .csg export: every primit
 | argument | type | description |
 |---|---|---|
 | `file` | string | File to compile, relative to the project root. Defaults to the project's main file. |
-| `timeoutSeconds` | number | Seconds before evaluation is cancelled. Default 120. See [Time limits](#time-limits). |
+| `timeoutSeconds` | number | Seconds before evaluation is cancelled. Default 120. See [Time limits and cancelling](#time-limits-and-cancelling). |
 
 ### `csg_products_dump`
 
@@ -171,7 +181,7 @@ Evaluate a file and return the normalized CSG products (the .term export) used f
 | argument | type | description |
 |---|---|---|
 | `file` | string | File to compile, relative to the project root. Defaults to the project's main file. |
-| `timeoutSeconds` | number | Seconds before evaluation is cancelled. Default 120. See [Time limits](#time-limits). |
+| `timeoutSeconds` | number | Seconds before evaluation is cancelled. Default 120. See [Time limits and cancelling](#time-limits-and-cancelling). |
 
 ### `log_get`
 

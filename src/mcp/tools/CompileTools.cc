@@ -70,6 +70,7 @@ ToolResult runCompile(SessionManager& sessions, const json& args, CompileMode mo
               {"errors", outcome.errors},
               {"warnings", outcome.warnings},
               {"timedOut", outcome.timedOut},
+              {"cancelled", outcome.cancelled},
               {"unsavedEditor", outcome.unsavedEditor},
               {"millis", outcome.millis},
               {"messages", messagesJson(outcome, session.project())}};

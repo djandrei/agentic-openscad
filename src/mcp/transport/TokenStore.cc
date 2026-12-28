@@ -53,16 +53,16 @@ std::vector<TokenEntry> TokenStore::list() const
   return entries_;
 }
 
-bool TokenStore::authenticate(const std::string& value)
+std::optional<int> TokenStore::authenticate(const std::string& value)
 {
   const std::lock_guard<std::mutex> lock(mutex_);
   TokenEntry *match = nullptr;
   for (TokenEntry& entry : entries_) {
     if (constantTimeEquals(entry.value, value)) match = &entry;
   }
-  if (!match) return false;
+  if (!match) return std::nullopt;
   match->lastUsed = std::chrono::system_clock::now();
-  return true;
+  return match->id;
 }
 
 TokenEntry TokenStore::insertLocked(const std::string& value, const std::string& label)

@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 
@@ -43,6 +44,21 @@ class StdioClient:
             err = self.proc.stderr.read()
             raise McpError("server closed stdout; stderr:\n" + err)
         return json.loads(line)
+
+    def request_and_cancel(self, method, params, delay):
+        """Sends a request and cancels it after `delay` seconds. MCP servers do
+        not answer a cancelled request over stdio, so the reply is None."""
+        cancelled = self.next_id
+        self.next_id += 1
+        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": cancelled, "method": method,
+                                          "params": params}) + "\n")
+        self.proc.stdin.flush()
+        time.sleep(delay)
+        self.notify("notifications/cancelled", {"requestId": cancelled})
+        reply = self.request("ping")
+        if reply.get("id") == cancelled:
+            raise McpError("a cancelled request was answered over stdio")
+        return None
 
     def notify(self, method, params=None):
         msg = {"jsonrpc": "2.0", "method": method}
@@ -82,6 +98,19 @@ class HttpClient:
             msg["params"] = params
         self.next_id += 1
         return self._post(msg)
+
+    def request_and_cancel(self, method, params, delay):
+        """Sends a request and cancels it from a second connection."""
+        cancelled = self.next_id
+        self.next_id += 1
+        replies = []
+        call = threading.Thread(target=lambda: replies.append(self._post(
+            {"jsonrpc": "2.0", "id": cancelled, "method": method, "params": params})))
+        call.start()
+        time.sleep(delay)
+        self.notify("notifications/cancelled", {"requestId": cancelled})
+        call.join()
+        return replies[0]
 
     def notify(self, method, params=None):
         msg = {"jsonrpc": "2.0", "method": method}
@@ -204,6 +233,12 @@ def run_scenario(client, project_dir, expect_mode=None):
     began = time.time()
     slow = s.tool_ok("preview", project=project, file="slow.scad", timeoutSeconds=1)
     s.check(slow.get("timedOut") is True and time.time() - began < 10, "timeoutSeconds stops a slow script")
+    began = time.time()
+    reply = client.request_and_cancel("tools/call", {"name": "preview", "arguments": {
+        "project": project, "file": "slow.scad", "timeoutSeconds": 60}}, 0.5)
+    s.check(time.time() - began < 10, "a client can cancel a slow script")
+    s.check(reply is None or reply["result"]["structuredContent"]["cancelled"] is True,
+            "a cancelled call says so over HTTP and is not answered over stdio")
     s.tool_ok("file_delete", project=project, path="slow.scad")
     # Later captures draw the last compiled file.
     s.tool_ok("preview", project=project)

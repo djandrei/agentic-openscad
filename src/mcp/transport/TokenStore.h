@@ -17,7 +17,7 @@ struct TokenEntry {
 };
 
 // In-memory set of bearer tokens the HTTP transport accepts. Nothing is
-// persisted. authenticate() runs on the transport's serving thread, the other
+// persisted. authenticate() runs on the transport's connection threads, the other
 // calls on the viewer's main thread, so every member takes the mutex. An
 // empty store authenticates nothing.
 class TokenStore
@@ -32,8 +32,8 @@ public:
   bool remove(int id);
   // Copies of the entries, in creation order.
   std::vector<TokenEntry> list() const;
-  // True if `value` matches a token; stamps that token's lastUsed.
-  bool authenticate(const std::string& value);
+  // The id of the token `value` matches, if any; stamps that token's lastUsed.
+  std::optional<int> authenticate(const std::string& value);
 
 private:
   TokenEntry insertLocked(const std::string& value, const std::string& label);

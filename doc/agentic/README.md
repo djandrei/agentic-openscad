@@ -129,5 +129,5 @@ checked (see `client-setup.md`).
 - Packaging (AppImage and other installers) is unchanged from upstream.
 - SSE streaming of notifications over HTTP is not implemented; every tool
   works without it.
-- `cancel` of a running compile is not offered (use `timeoutSeconds`). Requests
-  are received while a call runs, but calls run one at a time.
+- One long step of a compile, such as a `minkowski()`, cannot be interrupted by
+  `timeoutSeconds` or by cancelling the call (see `tools.md`).

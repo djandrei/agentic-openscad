@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 
@@ -8,7 +9,8 @@ class AbstractNode;
 namespace mcp {
 
 // Limits how long OpenSCAD may evaluate while this object exists: past the
-// limit, the next evaluation step throws ProgressCancelException. Steps are
+// limit, or when the client cancels the call (CallContext), the next
+// evaluation step throws ProgressCancelException. Steps are
 // the script's calls and loop iterations and the nodes of the geometry tree,
 // so a single long operation (a mesh conversion, one minkowski()) still runs
 // to its end. Limits nest: an inner one never outlasts the outer one. For the
@@ -35,6 +37,7 @@ private:
   static EvaluationLimit *current_;
   EvaluationLimit *outer_;
   Clock::time_point deadline_;
+  const std::atomic<bool> *cancelled_;
   unsigned ticks_ = 0;
 };
 

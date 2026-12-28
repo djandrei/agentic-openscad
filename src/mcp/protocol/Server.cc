@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "mcp/BuildInfo.h"
+#include "mcp/protocol/CallContext.h"
 #include "mcp/protocol/JsonRpc.h"
 #include "mcp/protocol/Schema.h"
 
@@ -20,12 +21,21 @@ struct RpcFailure {
   jsonrpc::Error error;
 };
 
+const char *const kCancelledEarly = "cancelled by the client before it started";
+
 [[noreturn]] void fail(int code, const std::string& message, json data = nullptr)
 {
   throw RpcFailure{{code, message, std::move(data)}};
 }
 
 }  // namespace
+
+ReceivedMessage::~ReceivedMessage()
+{
+  for (const auto& item : items_) {
+    if (item.cancelled) tracker_.remove(client_, item.message["id"], item.cancelled);
+  }
+}
 
 Server::Server(ServerInfo info, ToolRegistry& tools, ResourceRegistry& resources,
                PromptRegistry& prompts)
@@ -56,12 +66,55 @@ void Server::notify(const std::string& method, json params)
   if (sink_) sink_(jsonrpc::makeNotification(method, std::move(params)));
 }
 
-std::optional<json> Server::handleText(const std::string& text)
+std::optional<ReceivedMessage> Server::receive(const std::string& client, const std::string& text)
 {
+  ReceivedMessage received(tracker_, client);
   jsonrpc::Error error;
   auto parsed = jsonrpc::parse(text, error);
-  if (!parsed) return jsonrpc::makeError(nullptr, error);
-  return handleMessage(*parsed);
+  if (!parsed) {
+    received.error_ = error;
+    return received;
+  }
+  received.batch_ = parsed->is_array();
+  if (!received.batch_) parsed = json::array({std::move(*parsed)});
+  for (auto& message : *parsed) {
+    const std::string method = message.value("method", "");
+    if (jsonrpc::isNotification(message) && method == "notifications/cancelled") {
+      const json params = message.value("params", json::object());
+      if (params.is_object() && params.contains("requestId")) {
+        tracker_.cancel(client, params["requestId"]);
+      }
+      continue;
+    }
+    // MCP does not let a client cancel initialize.
+    CallTracker::Flag cancelled;
+    if (jsonrpc::isRequest(message) && method != "initialize") {
+      cancelled = tracker_.add(client, message["id"]);
+    }
+    received.items_.push_back({std::move(message), std::move(cancelled)});
+  }
+  if (received.items_.empty()) return std::nullopt;
+  return received;
+}
+
+std::optional<json> Server::handle(const ReceivedMessage& received, bool answerCancelled)
+{
+  if (received.error_) return jsonrpc::makeError(nullptr, *received.error_);
+  json responses = json::array();
+  for (const auto& item : received.items_) {
+    if (auto response = handleSingle(item.message, item.cancelled, answerCancelled)) {
+      responses.push_back(std::move(*response));
+    }
+  }
+  if (responses.empty()) return std::nullopt;
+  return received.batch_ ? responses : responses[0];
+}
+
+std::optional<json> Server::handleText(const std::string& text)
+{
+  const auto received = receive("", text);
+  if (!received) return std::nullopt;
+  return handle(*received, true);
 }
 
 std::optional<json> Server::handleMessage(const json& message)
@@ -77,7 +130,8 @@ std::optional<json> Server::handleMessage(const json& message)
   return handleSingle(message);
 }
 
-std::optional<json> Server::handleSingle(const json& message)
+std::optional<json> Server::handleSingle(const json& message, const CallTracker::Flag& cancelled,
+                                         bool answerCancelled)
 {
   if (!message.is_object() || !message.contains("method")) {
     // A response from the client (to a server request). We send none, so ignore.
@@ -87,7 +141,7 @@ std::optional<json> Server::handleSingle(const json& message)
   const json params = message.value("params", json::object());
 
   if (jsonrpc::isNotification(message)) {
-    // notifications/initialized, notifications/cancelled, ...: nothing to do.
+    // notifications/initialized, ...: nothing to do.
     return std::nullopt;
   }
 
@@ -96,8 +150,18 @@ std::optional<json> Server::handleSingle(const json& message)
     return jsonrpc::makeError(id,
                               {jsonrpc::kInvalidRequest, "Invalid Request: jsonrpc must be \"2.0\""});
   }
+  if (cancelled && *cancelled) {
+    if (!answerCancelled) return std::nullopt;
+    if (method == "tools/call") {
+      return jsonrpc::makeResult(id, ToolResult::error(kCancelledEarly).toJson());
+    }
+    return jsonrpc::makeError(id, {jsonrpc::kInvalidRequest, kCancelledEarly});
+  }
+  const CallContext context(cancelled);
   try {
-    return jsonrpc::makeResult(id, dispatch(id, method, params));
+    json result = dispatch(id, method, params);
+    if (cancelled && *cancelled && !answerCancelled) return std::nullopt;
+    return jsonrpc::makeResult(id, std::move(result));
   } catch (const RpcFailure& failure) {
     return jsonrpc::makeError(id, failure.error);
   } catch (const std::exception& e) {

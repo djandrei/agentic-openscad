@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <thread>
 
 #include "core/Builtins.h"
 #include "core/parsersettings.h"
@@ -224,4 +225,41 @@ TEST_CASE("timeoutSeconds stops a running script", "[mcp][compile]")
   const json next = f.compile("render", "next.scad", "function g(n) = n; cube(g(3));\n");
   REQUIRE(next["ok"] == true);
   REQUIRE(next["geometry"]["boundingBox"]["size"] == json::array({3, 3, 3}));
+}
+
+TEST_CASE("A client can cancel a compile", "[mcp][compile][cancel]")
+{
+  // The second one spends its time in the geometry of many nodes.
+  const auto [tool, script] = GENERATE(table<std::string, std::string>({
+    {"preview", "x = [for (i = [0:9999]) for (j = [0:9999]) if (i + j < 0) 1];\ncube(1);\n"},
+    {"render", "for (i = [0:2999]) translate([i * 30, 0, 0]) sphere(10 + i / 1000, $fn = 300);\n"},
+  }));
+  INFO(tool);
+  Fixture f;
+  f.call("file_write", json{{"path", "slow.scad"}, {"content", script}});
+  const json call{{"jsonrpc", "2.0"},
+                  {"id", 9},
+                  {"method", "tools/call"},
+                  {"params", json{{"name", tool}, {"arguments", json{{"file", "slow.scad"}}}}}};
+  const auto received = f.server.receive("", call.dump());
+  std::chrono::steady_clock::time_point cancelledAt;
+  std::thread canceller([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(700));
+    cancelledAt = std::chrono::steady_clock::now();
+    f.server.receive("",
+                     R"({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":9}})");
+  });
+  const json outcome = (*f.server.handle(*received, true))["result"]["structuredContent"];
+  const auto ended = std::chrono::steady_clock::now();
+  canceller.join();
+  REQUIRE(ended > cancelledAt);
+  REQUIRE(ended - cancelledAt < std::chrono::seconds(1));
+  REQUIRE(outcome["cancelled"] == true);
+  REQUIRE(outcome["timedOut"] == false);
+  REQUIRE(outcome["ok"] == false);
+  REQUIRE(Fixture::hasMessage(outcome, "error", "cancelled by the client"));
+
+  const json next = f.compile("render", "next.scad", "cube(3);\n");
+  REQUIRE(next["ok"] == true);
+  REQUIRE(next["cancelled"] == false);
 }

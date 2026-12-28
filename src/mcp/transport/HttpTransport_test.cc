@@ -14,6 +14,7 @@
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 
+#include "mcp/protocol/CallContext.h"
 #include "mcp/protocol/Registry.h"
 #include "mcp/protocol/Server.h"
 
@@ -379,4 +380,34 @@ TEST_CASE("HTTP transport stops with idle connections and waiting calls", "[mcp]
   stopping = false;
   transport.start();  // and it can be started again
   REQUIRE(post(transport.port(), kInitialize, "secret").result_int() == 200);
+}
+
+TEST_CASE("HTTP transport cancels only the calls of the same token", "[mcp][http][cancel]")
+{
+  Fixture f;
+  auto store = std::make_shared<mcp::TokenStore>();
+  const auto a = store->add("a");
+  const auto b = store->add("b");
+  f.options.tokens = store;
+  std::atomic<bool> running{false};
+  f.tools.add(mcp::ToolDef{"wait", "", json{{"type", "object"}}, [&](const json&) {
+                             running = true;
+                             while (!mcp::CallContext::isCancelled()) std::this_thread::yield();
+                             return mcp::ToolResult::text("cancelled");
+                           }});
+  mcp::HttpTransport transport(f.server, f.options);
+  transport.start();
+  post(transport.port(), kInitialize, a.value);
+  const std::string call = R"({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"wait"}})";
+  const std::string cancel =
+    R"({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":5}})";
+  auto response =
+    std::async(std::launch::async, [&] { return post(transport.port(), call, a.value).body(); });
+  while (!running) std::this_thread::yield();
+
+  REQUIRE(post(transport.port(), cancel, "wrong").result_int() == 401);
+  REQUIRE(post(transport.port(), cancel, b.value).result_int() == 202);
+  REQUIRE(response.wait_for(std::chrono::milliseconds(100)) == std::future_status::timeout);
+  REQUIRE(post(transport.port(), cancel, a.value).result_int() == 202);
+  REQUIRE(json::parse(response.get())["result"]["content"][0]["text"] == "cancelled");
 }

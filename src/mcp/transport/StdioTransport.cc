@@ -32,14 +32,16 @@ int StdioTransport::run()
 
   std::mutex mutex;
   std::condition_variable ready;
-  std::deque<std::string> lines;
+  std::deque<ReceivedMessage> messages;
   bool ended = false;
   std::thread reader([&] {
     std::string line;
     while (std::getline(in_, line)) {
       if (line.find_first_not_of(" \t\r") == std::string::npos) continue;
+      auto message = server_.receive("", line);
+      if (!message) continue;
       const std::lock_guard<std::mutex> lock(mutex);
-      lines.push_back(std::move(line));
+      messages.push_back(std::move(*message));
       ready.notify_one();
     }
     const std::lock_guard<std::mutex> lock(mutex);
@@ -48,16 +50,14 @@ int StdioTransport::run()
   });
 
   while (true) {
-    std::string line;
-    {
-      std::unique_lock<std::mutex> lock(mutex);
-      ready.wait(lock, [&] { return ended || !lines.empty(); });
-      if (lines.empty()) break;
-      line = std::move(lines.front());
-      lines.pop_front();
-    }
+    std::unique_lock<std::mutex> lock(mutex);
+    ready.wait(lock, [&] { return ended || !messages.empty(); });
+    if (messages.empty()) break;
+    const ReceivedMessage message = std::move(messages.front());
+    messages.pop_front();
+    lock.unlock();
     std::optional<nlohmann::json> response;
-    executor_([&] { response = server_.handleText(line); });
+    executor_([&] { response = server_.handle(message, false); });
     if (response) send(*response);
   }
   reader.join();

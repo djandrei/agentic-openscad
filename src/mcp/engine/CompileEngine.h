@@ -23,6 +23,8 @@ struct EngineResult {
   bool parsed = false;
   bool instantiated = false;
   bool timedOut = false;
+  bool cancelled = false;  // by the client
+  bool interrupted() const { return timedOut || cancelled; }
   std::shared_ptr<const Geometry> geometry;  // Render only
   // Kept alive so previews can be drawn later (headless captures).
   std::shared_ptr<SourceFile> sourceFile;

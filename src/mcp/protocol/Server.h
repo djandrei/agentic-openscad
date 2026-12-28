@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "json/json.hpp"
+#include "mcp/protocol/CallTracker.h"
+#include "mcp/protocol/JsonRpc.h"
 #include "mcp/protocol/Registry.h"
 
 namespace mcp {
@@ -18,9 +20,39 @@ struct ServerInfo {
   std::string instructions;
 };
 
+// One parsed message, or batch, whose requests can be cancelled from the
+// moment it was received until it is destroyed.
+class ReceivedMessage
+{
+public:
+  ReceivedMessage(ReceivedMessage&&) = default;
+  ReceivedMessage(const ReceivedMessage&) = delete;
+  ReceivedMessage& operator=(const ReceivedMessage&) = delete;
+  ReceivedMessage& operator=(ReceivedMessage&&) = delete;
+  ~ReceivedMessage();
+
+private:
+  friend class Server;
+  struct Item {
+    json message;
+    CallTracker::Flag cancelled;  // null when the message cannot be cancelled
+  };
+
+  ReceivedMessage(CallTracker& tracker, std::string client)
+    : tracker_(tracker), client_(std::move(client))
+  {
+  }
+
+  CallTracker& tracker_;
+  std::string client_;
+  std::vector<Item> items_;
+  bool batch_ = false;
+  std::optional<jsonrpc::Error> error_;  // the text was not a JSON-RPC message
+};
+
 // Transport-agnostic MCP server: turns incoming JSON-RPC messages into
-// responses. Not thread-safe; the transport must call it from one thread at a
-// time (see Executor in transport/Transport.h).
+// responses. Only receive() is thread-safe; the transport must call the rest
+// from one thread at a time (see Executor in transport/Transport.h).
 class Server
 {
 public:
@@ -33,6 +65,15 @@ public:
   using ToolGate = std::function<std::optional<std::string>(const std::string& name)>;
 
   Server(ServerInfo info, ToolRegistry& tools, ResourceRegistry& resources, PromptRegistry& prompts);
+
+  // Parses a message of `client` (any text that tells clients apart) and
+  // carries out a notifications/cancelled in it at once, also while handle()
+  // runs on another thread. Returns nullopt when nothing is left to handle.
+  std::optional<ReceivedMessage> receive(const std::string& client, const std::string& text);
+  // Handles a received message. A request that was cancelled before it started
+  // is not carried out. When `answerCancelled` is false, cancelled requests get
+  // no response, as MCP asks; HTTP has to answer every request.
+  std::optional<json> handle(const ReceivedMessage& received, bool answerCancelled);
 
   // Parses and handles one message. Returns the response to send, or nullopt
   // when nothing must be sent (notifications).
@@ -53,7 +94,8 @@ public:
   json capabilities() const;
 
 private:
-  std::optional<json> handleSingle(const json& message);
+  std::optional<json> handleSingle(const json& message, const CallTracker::Flag& cancelled = nullptr,
+                                   bool answerCancelled = true);
   json dispatch(const json& id, const std::string& method, const json& params);
   json onInitialize(const json& params);
   json onToolsCall(const json& params);
@@ -67,6 +109,7 @@ private:
   NotificationSink sink_;
   ToolObserver observer_;
   ToolGate gate_;
+  CallTracker tracker_;
   bool initialized_ = false;
   std::string protocolVersion_;
 };

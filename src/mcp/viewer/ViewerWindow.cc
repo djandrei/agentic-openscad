@@ -448,8 +448,8 @@ std::shared_ptr<Renderer> ViewerWindow::buildRenderer()
 #endif
     return std::make_shared<PolySetRenderer>(result.geometry);
   }
-  // A model whose evaluation timed out is not evaluated again to draw it.
-  if (!result.rootNode || result.timedOut) return nullptr;
+  // A model whose evaluation was interrupted is not evaluated again to draw it.
+  if (!result.rootNode || result.interrupted()) return nullptr;
 
   Tree tree(result.rootNode, result.documentPath);
   CsgInfo info;
