@@ -160,6 +160,19 @@ TEST_CASE("Server handles unknown methods, notifications, parse errors and batch
   REQUIRE((*batch)[0]["id"] == 10);
 }
 
+TEST_CASE("Server rejects a jsonrpc field that is missing or not a string", "[mcp][server]")
+{
+  Fixture f;
+  const std::string text =
+    GENERATE(R"({"jsonrpc":2,"id":1,"method":"ping"})", R"({"jsonrpc":null,"id":1,"method":"ping"})",
+             R"({"id":1,"method":"ping"})");
+  CAPTURE(text);
+  const auto response = f.server.handleText(text);
+  REQUIRE(response.has_value());
+  REQUIRE((*response)["id"] == 1);
+  REQUIRE((*response)["error"]["code"] == jsonrpc::kInvalidRequest);
+}
+
 TEST_CASE("Server serves resources and prompts", "[mcp][server]")
 {
   Fixture f;

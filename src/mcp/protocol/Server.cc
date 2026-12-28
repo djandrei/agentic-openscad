@@ -165,7 +165,7 @@ std::optional<json> Server::handleSingle(const json& message, const CallTracker:
   }
 
   const json id = message["id"];
-  if (message.value("jsonrpc", "") != "2.0") {
+  if (!message.contains("jsonrpc") || message["jsonrpc"] != "2.0") {
     return jsonrpc::makeError(id,
                               {jsonrpc::kInvalidRequest, "Invalid Request: jsonrpc must be \"2.0\""});
   }
